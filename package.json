@@ -15,6 +15,7 @@
     "watch": "npm run build && nodemon",
     "lint": "eslint src/**/*.ts",
     "test": "jest",
+    "probe": "ts-node --transpile-only scripts/probe.ts",
     "prepublishOnly": "npm run lint && npm run build"
   },
   "keywords": [
@@ -35,6 +36,7 @@
     "nodemon": "^3.1.9",
     "rimraf": "^6.0.1",
     "ts-jest": "^29.2.5",
+    "ts-node": "^10.9.2",
     "typescript": "^5.7.2"
   },
   "files": [
