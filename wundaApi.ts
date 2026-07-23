@@ -1,0 +1,403 @@
+/**
+ * Client for the WundaSmart Hub Switch local HTTP API.
+ *
+ * The hub exposes three CGI endpoints over plain HTTP on the LAN, all secured
+ * with HTTP Basic Auth:
+ *
+ *   GET /syncvalues.cgi                  -> full state dump for every device
+ *   GET /cmd.cgi?cmd=N&...               -> control commands (JSON response)
+ *   GET /setregister.cgi?dev@reg=value   -> config registers (XML response)
+ *
+ * This is an UNOFFICIAL API, derived from observing the WundaSmart app and
+ * from the prior art in tonyroberts/hawundasmart (MIT). Field names and
+ * semantics can change with hub firmware, so everything here is defensive.
+ */
+
+export type DeviceType = 'HUB' | 'SENSOR' | 'TRV' | 'UFH' | 'ROOM' | 'UNKNOWN';
+
+/** Keys that describe the device itself rather than its live state. */
+const DEVICE_DEF_KEYS = new Set([
+  'device_sn',
+  'prod_sn',
+  'device_name',
+  'device_type',
+  'eth_mac',
+  'name',
+  'id',
+  'i',
+]);
+
+interface DeviceIdRanges {
+  minSensorId: number;
+  maxSensorId: number;
+  minTrvId: number;
+  maxTrvId: number;
+  minUfhId: number;
+  maxUfhId: number;
+  minRoomId: number;
+  maxRoomId: number;
+}
+
+/**
+ * Device type is inferred from where its numeric id falls. The ranges differ
+ * between hub hardware revisions.
+ */
+const DEVICE_ID_RANGES: Record<number, DeviceIdRanges> = {
+  2: {
+    minSensorId: 1,
+    maxSensorId: 30,
+    minTrvId: 31,
+    maxTrvId: 79,
+    minUfhId: 80,
+    maxUfhId: 84,
+    minRoomId: 100,
+    maxRoomId: 119,
+  },
+  4: {
+    minSensorId: 1,
+    maxSensorId: 30,
+    minTrvId: 31,
+    maxTrvId: 89,
+    minUfhId: 90,
+    maxUfhId: 94,
+    minRoomId: 121,
+    maxRoomId: 150,
+  },
+};
+
+export function getDeviceIdRanges(hwVersion: number): DeviceIdRanges {
+  return DEVICE_ID_RANGES[Math.floor(hwVersion)] ?? DEVICE_ID_RANGES[4];
+}
+
+function deviceTypeFromId(deviceId: number, hwVersion: number): DeviceType {
+  const r = getDeviceIdRanges(hwVersion);
+  if (deviceId < r.minSensorId) {
+    return 'HUB';
+  }
+  if (deviceId <= r.maxSensorId) {
+    return 'SENSOR';
+  }
+  if (deviceId >= r.minTrvId && deviceId <= r.maxTrvId) {
+    return 'TRV';
+  }
+  if (deviceId >= r.minUfhId && deviceId <= r.maxUfhId) {
+    return 'UFH';
+  }
+  if (deviceId >= r.minRoomId && deviceId <= r.maxRoomId) {
+    return 'ROOM';
+  }
+  return 'UNKNOWN';
+}
+
+/** Rooms and their paired sensor sit at a fixed offset from each other. */
+export function sensorIdFromRoomId(roomId: number, hwVersion: number): number {
+  const r = getDeviceIdRanges(hwVersion);
+  return roomId - r.minRoomId + r.minSensorId;
+}
+
+/** Which room a TRV belongs to, if it reports one. */
+export function roomIdFromTrv(device: WundaDevice): number | undefined {
+  const raw = device.state.room_id;
+  if (raw === undefined) {
+    return undefined;
+  }
+  const r = getDeviceIdRanges(device.hwVersion);
+  return parseInt(raw, 10) + r.minRoomId;
+}
+
+export interface WundaDevice {
+  /** Stable unique id: "wunda.<hubSerial>.<deviceId>" */
+  id: string;
+  deviceId: number;
+  deviceType: DeviceType;
+  hwVersion: number;
+  name?: string;
+  /** Live values reported by the hub. All raw strings. */
+  state: Record<string, string>;
+  /** For rooms: the paired sensor's state, if one exists. */
+  sensorState?: Record<string, string>;
+}
+
+export interface WundaSnapshot {
+  hubSerial: string;
+  hwVersion: number;
+  devices: Map<number, WundaDevice>;
+}
+
+/**
+ * Parse the body of syncvalues.cgi.
+ *
+ * One device per line. Each line is `field:value;field:value;...` with
+ * URL-encoded values. The first two semicolon-separated fields are positional:
+ * [0] is the device id and [1] is zero for unused slots.
+ */
+export function parseSyncValues(body: string): WundaSnapshot {
+  const devices = new Map<number, WundaDevice>();
+  let hubSerial: string | undefined;
+  let hwVersion = 0;
+
+  for (const line of body.split(/\r?\n/)) {
+    if (!line.trim()) {
+      continue;
+    }
+
+    const rawFields = line.split(';');
+    const values: Record<string, string> = {};
+    for (const field of rawFields) {
+      const idx = field.indexOf(':');
+      if (idx <= 0) {
+        continue;
+      }
+      const key = field.slice(0, idx);
+      const value = field.slice(idx + 1);
+      if (value) {
+        values[key] = safeDecode(value);
+      }
+    }
+
+    hubSerial ??= values.device_sn;
+    if (!hwVersion) {
+      hwVersion = parseFloat(values.device_hard_version ?? '0') || 0;
+    }
+
+    // Slot not in use.
+    if (parseInt(rawFields[1] ?? '0', 10) === 0) {
+      continue;
+    }
+
+    const deviceId = parseInt(rawFields[0] ?? '', 10);
+    if (Number.isNaN(deviceId)) {
+      continue;
+    }
+
+    const deviceType = deviceTypeFromId(deviceId, hwVersion || 4);
+
+    // Rooms that have never been configured report enable=255.
+    if (deviceType === 'ROOM' && values.enable === '255') {
+      continue;
+    }
+
+    let device = devices.get(deviceId);
+    if (!device) {
+      device = {
+        id: '',
+        deviceId,
+        deviceType,
+        hwVersion: hwVersion || 4,
+        state: {},
+      };
+      devices.set(deviceId, device);
+    }
+
+    for (const [key, value] of Object.entries(values)) {
+      if (DEVICE_DEF_KEYS.has(key)) {
+        if (key === 'name' || key === 'device_name') {
+          device.name = value;
+        }
+      } else {
+        device.state[key] = value;
+      }
+    }
+  }
+
+  if (!hubSerial) {
+    throw new Error('No device_sn in syncvalues.cgi response - is this a WundaSmart hub?');
+  }
+  if (!hwVersion) {
+    throw new Error('No device_hard_version in syncvalues.cgi response');
+  }
+
+  // Second pass: give each device a stable id and attach sensor readings to rooms.
+  for (const device of devices.values()) {
+    device.id = `wunda.${hubSerial}.${device.deviceId}`;
+    device.hwVersion = hwVersion;
+    if (device.deviceType === 'ROOM') {
+      const sensor = devices.get(sensorIdFromRoomId(device.deviceId, hwVersion));
+      device.sensorState = sensor?.state ?? {};
+    }
+  }
+
+  return { hubSerial, hwVersion, devices };
+}
+
+function safeDecode(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+export interface WundaApiOptions {
+  host: string;
+  username: string;
+  password: string;
+  timeoutMs?: number;
+  retries?: number;
+  retryDelayMs?: number;
+  log?: (message: string) => void;
+}
+
+export class WundaApi {
+  private readonly authHeader: string;
+  private readonly timeoutMs: number;
+  private readonly retries: number;
+  private readonly retryDelayMs: number;
+  private readonly log: (message: string) => void;
+
+  constructor(private readonly options: WundaApiOptions) {
+    const creds = `${options.username}:${options.password}`;
+    this.authHeader = `Basic ${Buffer.from(creds, 'utf8').toString('base64')}`;
+    this.timeoutMs = options.timeoutMs ?? 5000;
+    this.retries = options.retries ?? 3;
+    this.retryDelayMs = options.retryDelayMs ?? 500;
+    this.log = options.log ?? (() => undefined);
+  }
+
+  /** Fetch and parse the full device state. */
+  async getDevices(): Promise<WundaSnapshot> {
+    const body = await this.request('/syncvalues.cgi');
+    return parseSyncValues(body);
+  }
+
+  /**
+   * Send a control command.
+   *
+   * Params with a `null` value are emitted as bare flags (e.g. `&prog`),
+   * which the hub requires for some commands.
+   */
+  async sendCommand(params: Record<string, string | number | null>): Promise<unknown> {
+    const query = Object.entries(params)
+      .map(([key, value]) => (value === null ? key : `${key}=${encodeURIComponent(String(value))}`))
+      .join('&');
+
+    const text = await this.request(`/cmd.cgi?${query}`);
+    try {
+      return JSON.parse(text);
+    } catch {
+      return text;
+    }
+  }
+
+  /** Write a configuration register. Returns true when the hub reports ok. */
+  async setRegister(deviceId: number | string, registerId: number | string, value: string | number): Promise<boolean> {
+    const text = await this.request(`/setregister.cgi?${deviceId}@${registerId}=${value}`);
+    // Response is XML like: <root status="ok" />
+    return /status\s*=\s*"ok"/i.test(text);
+  }
+
+  // ---- Room / thermostat commands -------------------------------------------------
+
+  /** Manual override: hold this target temperature. */
+  async setRoomTemperature(roomId: number, temperature: number): Promise<void> {
+    await this.sendCommand({ cmd: 1, roomid: roomId, temp: temperature, locktt: 0, time: 0 });
+  }
+
+  /** Hand control back to the room's schedule. */
+  async setRoomToProgram(roomId: number): Promise<void> {
+    await this.sendCommand({ cmd: 1, roomid: roomId, prog: null, locktt: 0, time: 0 });
+  }
+
+  /** Turn a room off by setting its target to zero. */
+  async setRoomOff(roomId: number): Promise<void> {
+    await this.setRoomTemperature(roomId, 0);
+  }
+
+  // ---- Hot water commands ---------------------------------------------------------
+
+  /** Boost hot water for the given number of seconds. Zero cancels the boost. */
+  async setHotWaterBoost(seconds: number): Promise<void> {
+    await this.sendCommand({ cmd: 3, hw_boost_time: Math.max(0, Math.round(seconds)) });
+  }
+
+  /** Force hot water off for the given number of seconds. */
+  async setHotWaterOff(seconds: number): Promise<void> {
+    await this.sendCommand({ cmd: 3, hw_off_time: Math.max(0, Math.round(seconds)) });
+  }
+
+  // ---- Transport ------------------------------------------------------------------
+
+  private async request(path: string): Promise<string> {
+    const url = `http://${this.options.host}${path}`;
+    let lastError: Error | undefined;
+
+    for (let attempt = 1; attempt <= this.retries; attempt++) {
+      try {
+        const response = await fetch(url, {
+          method: 'GET',
+          headers: { Authorization: this.authHeader },
+          signal: AbortSignal.timeout(this.timeoutMs),
+        });
+
+        if (response.status === 401) {
+          // Credentials will not fix themselves; fail fast.
+          throw new Error('WundaSmart hub rejected credentials (HTTP 401). Check username/password.');
+        }
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status} from ${path}`);
+        }
+        return await response.text();
+      } catch (error) {
+        lastError = error instanceof Error ? error : new Error(String(error));
+        if (lastError.message.includes('HTTP 401')) {
+          throw lastError;
+        }
+        if (attempt < this.retries) {
+          this.log(`Request to ${path} failed (attempt ${attempt}/${this.retries}): ${lastError.message}`);
+          await delay(this.retryDelayMs);
+        }
+      }
+    }
+
+    throw lastError ?? new Error(`Request to ${path} failed`);
+  }
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// ---- State decoding helpers ---------------------------------------------------------
+
+/**
+ * `temp_pre` bit flags observed on room state:
+ *   0x01 manual override until next override
+ *   0x04 set point is "off"
+ *   0x10 a manual override is active
+ *   0x20 heating demand
+ *   0x80 adaptive start is active
+ */
+export const TEMP_PRE = {
+  OVERRIDE_UNTIL_NEXT: 0x01,
+  SETPOINT_OFF: 0x04,
+  MANUAL_OVERRIDE: 0x10,
+  DEMAND: 0x20,
+  ADAPTIVE_START: 0x80,
+} as const;
+
+/**
+ * `heat` bit flags observed on room state:
+ *   0x01 heat is being delivered
+ *   0x02 heating demand
+ *   0x04 always set, meaning unknown
+ */
+export const HEAT = {
+  DELIVERING: 0x01,
+  DEMAND: 0x02,
+} as const;
+
+export function toInt(value: string | undefined, fallback = 0): number {
+  if (value === undefined) {
+    return fallback;
+  }
+  const parsed = parseInt(value, 10);
+  return Number.isNaN(parsed) ? fallback : parsed;
+}
+
+export function toFloat(value: string | undefined): number | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  const parsed = parseFloat(value);
+  return Number.isNaN(parsed) ? undefined : parsed;
+}

@@ -1,0 +1,45 @@
+import type { PlatformConfig } from 'homebridge';
+
+/**
+ * Must match the "name" in package.json.
+ */
+export const PLUGIN_NAME = 'homebridge-wundasmart';
+
+/**
+ * Must match the "pluginAlias" in config.schema.json.
+ */
+export const PLATFORM_NAME = 'WundaSmart';
+
+export interface WundaPlatformConfig extends PlatformConfig {
+  /** IP address or hostname of the WundaSmart Hub Switch. */
+  host?: string;
+  /** Local Basic Auth username for the Hub Switch. */
+  username?: string;
+  /** Local Basic Auth password for the Hub Switch. */
+  password?: string;
+  /** How often to poll the hub, in seconds. */
+  pollInterval?: number;
+  /** Per-request timeout, in milliseconds. */
+  requestTimeout?: number;
+  /** Expose the hot water circuit as a switch. */
+  exposeHotWater?: boolean;
+  /** How long a hot water "on" lasts, in minutes. */
+  hotWaterBoostMinutes?: number;
+  /** Expose battery level / low battery for TRVs and thermostats. */
+  exposeBatteries?: boolean;
+  /** Rooms to skip, by name. */
+  excludeRooms?: string[];
+}
+
+export const DEFAULTS = {
+  pollInterval: 60,
+  requestTimeout: 5000,
+  hotWaterBoostMinutes: 60,
+  exposeHotWater: true,
+  exposeBatteries: true,
+} as const;
+
+/** HomeKit thermostat bounds. WundaSmart reports 0 for "off", which we clamp. */
+export const MIN_TEMP = 5;
+export const MAX_TEMP = 32;
+export const TEMP_STEP = 0.5;

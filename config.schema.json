@@ -1,0 +1,80 @@
+{
+  "pluginAlias": "WundaSmart",
+  "pluginType": "platform",
+  "singular": true,
+  "headerDisplay": "Connects to a WundaSmart Hub Switch on your local network. You need the hub's local Basic Auth username and password — see the README for how to capture them.",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "title": "Name",
+        "type": "string",
+        "default": "WundaSmart",
+        "required": true
+      },
+      "host": {
+        "title": "Hub IP address or hostname",
+        "type": "string",
+        "required": true,
+        "format": "hostname",
+        "placeholder": "192.168.1.50"
+      },
+      "username": {
+        "title": "Hub username",
+        "type": "string",
+        "required": true
+      },
+      "password": {
+        "title": "Hub password",
+        "type": "string",
+        "required": true,
+        "x-schema-form": {
+          "type": "password"
+        }
+      },
+      "pollInterval": {
+        "title": "Poll interval (seconds)",
+        "type": "integer",
+        "default": 60,
+        "minimum": 15,
+        "maximum": 600,
+        "description": "How often to read state from the hub. Lower is more responsive but noisier on the network."
+      },
+      "requestTimeout": {
+        "title": "Request timeout (ms)",
+        "type": "integer",
+        "default": 5000,
+        "minimum": 1000,
+        "maximum": 30000
+      },
+      "exposeHotWater": {
+        "title": "Expose hot water as a switch",
+        "type": "boolean",
+        "default": true
+      },
+      "hotWaterBoostMinutes": {
+        "title": "Hot water boost duration (minutes)",
+        "type": "integer",
+        "default": 60,
+        "minimum": 5,
+        "maximum": 480,
+        "condition": {
+          "functionBody": "return model.exposeHotWater !== false;"
+        }
+      },
+      "exposeBatteries": {
+        "title": "Expose battery levels",
+        "type": "boolean",
+        "default": true
+      },
+      "excludeRooms": {
+        "title": "Rooms to exclude",
+        "type": "array",
+        "items": {
+          "type": "string",
+          "title": "Room name"
+        }
+      }
+    }
+  }
+}

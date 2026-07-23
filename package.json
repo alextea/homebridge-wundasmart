@@ -1,0 +1,42 @@
+{
+  "name": "homebridge-wundasmart",
+  "displayName": "Homebridge WundaSmart",
+  "version": "0.1.0",
+  "description": "Homebridge plugin for WundaSmart heating systems via the local Hub Switch API.",
+  "license": "MIT",
+  "type": "commonjs",
+  "main": "dist/index.js",
+  "engines": {
+    "node": "^20.13.0 || ^22.0.0",
+    "homebridge": "^1.8.0 || ^2.0.0-beta.0"
+  },
+  "scripts": {
+    "build": "rimraf ./dist && tsc",
+    "watch": "npm run build && nodemon",
+    "lint": "eslint src/**/*.ts",
+    "prepublishOnly": "npm run lint && npm run build"
+  },
+  "keywords": [
+    "homebridge-plugin",
+    "wundasmart",
+    "wunda",
+    "heating",
+    "thermostat",
+    "underfloor-heating",
+    "homekit"
+  ],
+  "dependencies": {},
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "homebridge": "^1.8.5",
+    "nodemon": "^3.1.9",
+    "rimraf": "^6.0.1",
+    "typescript": "^5.7.2"
+  },
+  "files": [
+    "dist",
+    "config.schema.json",
+    "README.md",
+    "LICENSE"
+  ]
+}

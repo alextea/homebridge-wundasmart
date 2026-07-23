@@ -1,0 +1,277 @@
+import type { CharacteristicValue, PlatformAccessory, Service } from 'homebridge';
+
+import type { WundaSmartPlatform } from './platform.js';
+import { DEFAULTS, MAX_TEMP, MIN_TEMP, TEMP_STEP } from './settings.js';
+import {
+  HEAT,
+  TEMP_PRE,
+  toFloat,
+  toInt,
+  type WundaDevice,
+  type WundaSnapshot,
+} from './wundaApi.js';
+
+/**
+ * One HomeKit Thermostat per WundaSmart room.
+ *
+ * HomeKit target states map onto WundaSmart as:
+ *   OFF  -> set point 0
+ *   HEAT -> manual override at the room's "comfort" preset (t_hi)
+ *   AUTO -> hand back to the room's schedule (prog)
+ *
+ * COOL is deliberately not offered; this is a heating-only system.
+ */
+export class WundaThermostatAccessory {
+  private readonly service: Service;
+  private readonly humidityService?: Service;
+  private readonly batteryService?: Service;
+
+  public readonly deviceId: number;
+
+  private device: WundaDevice;
+  private snapshot: WundaSnapshot | undefined;
+
+  constructor(
+    private readonly platform: WundaSmartPlatform,
+    private readonly accessory: PlatformAccessory,
+    device: WundaDevice,
+  ) {
+    this.device = device;
+    this.deviceId = device.deviceId;
+
+    const { Service, Characteristic } = platform;
+
+    this.accessory
+      .getService(Service.AccessoryInformation)!
+      .setCharacteristic(Characteristic.Manufacturer, 'WundaSmart')
+      .setCharacteristic(Characteristic.Model, 'Room')
+      .setCharacteristic(Characteristic.SerialNumber, device.id);
+
+    this.service =
+      this.accessory.getService(Service.Thermostat) ??
+      this.accessory.addService(Service.Thermostat, accessory.displayName);
+
+    this.service.setCharacteristic(Characteristic.Name, accessory.displayName);
+
+    // Heating only: no cool, no auto-cool.
+    this.service
+      .getCharacteristic(Characteristic.TargetHeatingCoolingState)
+      .setProps({
+        validValues: [
+          Characteristic.TargetHeatingCoolingState.OFF,
+          Characteristic.TargetHeatingCoolingState.HEAT,
+          Characteristic.TargetHeatingCoolingState.AUTO,
+        ],
+      })
+      .onGet(() => this.getTargetHeatingCoolingState())
+      .onSet((value) => this.setTargetHeatingCoolingState(value));
+
+    this.service
+      .getCharacteristic(Characteristic.CurrentHeatingCoolingState)
+      .onGet(() => this.getCurrentHeatingCoolingState());
+
+    this.service
+      .getCharacteristic(Characteristic.CurrentTemperature)
+      .onGet(() => this.getCurrentTemperature());
+
+    this.service
+      .getCharacteristic(Characteristic.TargetTemperature)
+      .setProps({ minValue: MIN_TEMP, maxValue: MAX_TEMP, minStep: TEMP_STEP })
+      .onGet(() => this.getTargetTemperature())
+      .onSet((value) => this.setTargetTemperature(value));
+
+    this.service
+      .getCharacteristic(Characteristic.TemperatureDisplayUnits)
+      .onGet(() => Characteristic.TemperatureDisplayUnits.CELSIUS);
+
+    // Humidity, when the room has a thermostat that reports it.
+    if (this.readHumidity() !== undefined) {
+      this.humidityService =
+        this.accessory.getService(Service.HumiditySensor) ??
+        this.accessory.addService(Service.HumiditySensor, `${accessory.displayName} Humidity`);
+      this.humidityService
+        .getCharacteristic(Characteristic.CurrentRelativeHumidity)
+        .onGet(() => this.readHumidity() ?? 0);
+    }
+
+    // Battery, when the paired sensor reports it.
+    const exposeBatteries = platform.pluginConfig.exposeBatteries ?? DEFAULTS.exposeBatteries;
+    if (exposeBatteries && this.readBatteryPercent() !== undefined) {
+      this.batteryService =
+        this.accessory.getService(Service.Battery) ??
+        this.accessory.addService(Service.Battery, `${accessory.displayName} Battery`);
+    }
+
+    this.pushState();
+  }
+
+  /** Called by the platform after each poll. */
+  public update(device: WundaDevice, snapshot: WundaSnapshot): void {
+    this.device = device;
+    this.snapshot = snapshot;
+    this.pushState();
+  }
+
+  private get state(): Record<string, string> {
+    return this.device.state;
+  }
+
+  private get sensorState(): Record<string, string> {
+    return this.device.sensorState ?? {};
+  }
+
+  // ---- Reads -----------------------------------------------------------------
+
+  private getCurrentTemperature(): number {
+    // Prefer the room thermostat.
+    const sensorTemp = toFloat(this.sensorState.temp);
+    if (sensorTemp !== undefined) {
+      return clamp(sensorTemp, -50, 100);
+    }
+
+    // Otherwise average whatever TRVs report for this room.
+    const trvTemps: number[] = [];
+    if (this.snapshot) {
+      for (const candidate of this.snapshot.devices.values()) {
+        if (candidate.deviceType !== 'TRV') {
+          continue;
+        }
+        const roomId = toInt(candidate.state.room_id, -1);
+        if (roomId < 0) {
+          continue;
+        }
+        const trvTemp = toFloat(candidate.state.vtemp);
+        if (trvTemp) {
+          trvTemps.push(trvTemp);
+        }
+      }
+    }
+
+    if (trvTemps.length > 0) {
+      return clamp(trvTemps.reduce((a, b) => a + b, 0) / trvTemps.length, -50, 100);
+    }
+
+    return 0;
+  }
+
+  private getTargetTemperature(): number {
+    const target = toFloat(this.state.temp) ?? MIN_TEMP;
+    // WundaSmart reports 0 when a room is switched off; HomeKit needs a valid value.
+    return clamp(target || MIN_TEMP, MIN_TEMP, MAX_TEMP);
+  }
+
+  private getTargetHeatingCoolingState(): CharacteristicValue {
+    const { Characteristic } = this.platform;
+    const tempPre = toInt(this.state.temp_pre);
+
+    const manuallyOff =
+      (tempPre & (TEMP_PRE.MANUAL_OVERRIDE | TEMP_PRE.SETPOINT_OFF)) ===
+      (TEMP_PRE.MANUAL_OVERRIDE | TEMP_PRE.SETPOINT_OFF);
+    if (manuallyOff) {
+      return Characteristic.TargetHeatingCoolingState.OFF;
+    }
+
+    const manuallyHeating =
+      (tempPre & (TEMP_PRE.MANUAL_OVERRIDE | TEMP_PRE.ADAPTIVE_START)) === TEMP_PRE.MANUAL_OVERRIDE;
+    if (manuallyHeating) {
+      return Characteristic.TargetHeatingCoolingState.HEAT;
+    }
+
+    return Characteristic.TargetHeatingCoolingState.AUTO;
+  }
+
+  private getCurrentHeatingCoolingState(): CharacteristicValue {
+    const { Characteristic } = this.platform;
+    const heat = toInt(this.state.heat);
+    return heat & HEAT.DELIVERING
+      ? Characteristic.CurrentHeatingCoolingState.HEAT
+      : Characteristic.CurrentHeatingCoolingState.OFF;
+  }
+
+  private readHumidity(): number | undefined {
+    const value = toFloat(this.sensorState.rh);
+    return value === undefined ? undefined : clamp(Math.round(value), 0, 100);
+  }
+
+  private readBatteryPercent(): number | undefined {
+    const value = toFloat(this.sensorState.bat);
+    return value === undefined ? undefined : clamp(Math.round(value), 0, 100);
+  }
+
+  // ---- Writes ----------------------------------------------------------------
+
+  private async setTargetTemperature(value: CharacteristicValue): Promise<void> {
+    const temperature = Number(value);
+    this.platform.log.info(`[${this.accessory.displayName}] Setting target temperature to ${temperature}C`);
+    await this.platform.client.setRoomTemperature(this.deviceId, temperature);
+    await this.platform.refresh();
+  }
+
+  private async setTargetHeatingCoolingState(value: CharacteristicValue): Promise<void> {
+    const { Characteristic } = this.platform;
+    const name = this.accessory.displayName;
+
+    switch (value) {
+      case Characteristic.TargetHeatingCoolingState.OFF:
+        this.platform.log.info(`[${name}] Turning off`);
+        await this.platform.client.setRoomOff(this.deviceId);
+        break;
+
+      case Characteristic.TargetHeatingCoolingState.HEAT: {
+        // "Heat" means hold the room's comfort preset.
+        const comfort = toFloat(this.state.t_hi) ?? 21;
+        this.platform.log.info(`[${name}] Holding comfort temperature ${comfort}C`);
+        await this.platform.client.setRoomTemperature(this.deviceId, comfort);
+        break;
+      }
+
+      case Characteristic.TargetHeatingCoolingState.AUTO:
+        this.platform.log.info(`[${name}] Returning to schedule`);
+        await this.platform.client.setRoomToProgram(this.deviceId);
+        break;
+
+      default:
+        this.platform.log.warn(`[${name}] Unsupported target state: ${String(value)}`);
+        return;
+    }
+
+    await this.platform.refresh();
+  }
+
+  // ---- Push ------------------------------------------------------------------
+
+  private pushState(): void {
+    const { Characteristic } = this.platform;
+
+    this.service.updateCharacteristic(Characteristic.CurrentTemperature, this.getCurrentTemperature());
+    this.service.updateCharacteristic(Characteristic.TargetTemperature, this.getTargetTemperature());
+    this.service.updateCharacteristic(
+      Characteristic.CurrentHeatingCoolingState,
+      this.getCurrentHeatingCoolingState(),
+    );
+    this.service.updateCharacteristic(
+      Characteristic.TargetHeatingCoolingState,
+      this.getTargetHeatingCoolingState(),
+    );
+
+    const humidity = this.readHumidity();
+    if (this.humidityService && humidity !== undefined) {
+      this.humidityService.updateCharacteristic(Characteristic.CurrentRelativeHumidity, humidity);
+    }
+
+    const battery = this.readBatteryPercent();
+    if (this.batteryService && battery !== undefined) {
+      this.batteryService.updateCharacteristic(Characteristic.BatteryLevel, battery);
+      this.batteryService.updateCharacteristic(
+        Characteristic.StatusLowBattery,
+        battery < 15
+          ? Characteristic.StatusLowBattery.BATTERY_LEVEL_LOW
+          : Characteristic.StatusLowBattery.BATTERY_LEVEL_NORMAL,
+      );
+    }
+  }
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
