@@ -4,9 +4,11 @@ Homebridge plugin that brings a [WundaSmart](https://wundasmart.com) heating
 system into Apple HomeKit, talking to the Hub Switch directly over your local
 network. No cloud account, no internet round-trip.
 
-> **Status: early scaffold.** The API layer is implemented and unit-verified
-> against synthetic data, but has not yet been run against a live hub. Expect
-> to iterate on field names for your specific hardware revision.
+> **Status: parser verified against a live hub.** The syncvalues parser and
+> state mapping have been validated against a real WundaSmart Hub Switch
+> (HW v4, firmware 1.1.2.0) using a captured response, included as a test
+> fixture. The write commands are transcribed from official-app traffic but
+> have not yet been replayed from the plugin itself.
 
 ## Features
 
@@ -70,7 +72,6 @@ Use the Homebridge UI, or add this to `config.json`:
       "username": "your-hub-username",
       "password": "your-hub-password",
       "pollInterval": 60,
-      "exposeHotWater": true,
       "hotWaterBoostMinutes": 60,
       "exposeBatteries": true,
       "excludeRooms": []
@@ -86,7 +87,7 @@ Use the Homebridge UI, or add this to `config.json`:
 | `password` | — | Hub Basic Auth password (required) |
 | `pollInterval` | `60` | Seconds between state reads |
 | `requestTimeout` | `5000` | Per-request timeout in ms |
-| `exposeHotWater` | `true` | Expose the hot water circuit as a switch |
+| `exposeHotWater` | auto | Expose hot water as a switch. Auto-detected from the hub when unset |
 | `hotWaterBoostMinutes` | `60` | How long a hot water "on" lasts |
 | `exposeBatteries` | `true` | Expose battery level characteristics |
 | `excludeRooms` | `[]` | Room names to skip |
@@ -116,7 +117,9 @@ and the conventions this codebase follows.
 
 ## Roadmap
 
-- [ ] Verify field names against live hubs (HW v2 and v4)
+- [x] Verify field names against a live HW v4 hub
+- [ ] Verify against a HW v2 hub
+- [ ] Decode the binary `getarch.cgi` history format
 - [ ] Per-TRV accessories for rooms with multiple valves
 - [ ] Preset temperature editing via `setregister.cgi`
 - [ ] Unit tests for the parser with real captured fixtures

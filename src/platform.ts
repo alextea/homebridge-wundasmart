@@ -123,9 +123,16 @@ export class WundaSmartPlatform implements DynamicPlatformPlugin {
       this.registerAccessory(room, room.name!, (accessory) => new WundaThermostatAccessory(this, accessory, room));
     }
 
-    const exposeHotWater = this.config.exposeHotWater ?? DEFAULTS.exposeHotWater;
     const hub = [...snapshot.devices.values()].find((device) => device.deviceType === 'HUB');
-    if (exposeHotWater && hub && hub.state.hw_mode_state !== undefined) {
+
+    // hw_mode_state is present on every hub whether or not a hot water circuit
+    // is actually wired up, so it cannot be used for detection on its own.
+    // hw_app_cfg reflects whether hot water is configured. When the user has
+    // not expressed a preference, follow that; an explicit setting always wins.
+    const hotWaterConfigured = hub?.state.hw_app_cfg === '1' || hub?.state.dhw_en === '1';
+    const exposeHotWater = this.config.exposeHotWater ?? hotWaterConfigured;
+
+    if (exposeHotWater && hub) {
       seen.add(hub.id);
       this.registerAccessory(hub, 'Hot Water', (accessory) => new WundaHotWaterAccessory(this, accessory, hub));
     }

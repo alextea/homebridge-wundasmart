@@ -35,34 +35,59 @@ Plain HTTP + Basic Auth. Three endpoints, all GET:
 
 ### syncvalues.cgi format
 
-One device per line. Each line is `field:value;field:value;...` with
+One device per record. Each record is `field:value;field:value;...` with
 URL-encoded values. The first two semicolon-separated fields are **positional**:
 
 - `rawFields[0]` = device id
-- `rawFields[1]` = `0` means the slot is unused, skip it
+- `rawFields[1]` = last-update unix timestamp, or `0` for an unused slot
+
+**Records are separated by a BARE CARRIAGE RETURN (`\r`, 0x0D) with no line
+feed.** Splitting on `\n` returns one giant record and silently parses
+nothing. Verified against a live HW v4 hub. See `test/fixtures/`.
 
 Device type is inferred from the id range, which varies by hub hardware
 version (`device_hard_version`). See `DEVICE_ID_RANGES` in `wundaApi.ts`.
 
 Rooms and their paired sensor sit at a fixed offset:
-`sensorId = roomId - minRoomId + minSensorId`.
+`sensorId = roomId - minRoomId + minSensorId`. Confirmed on HW v4: room 121
+(Kitchen) pairs with sensor 1.
 
-Rooms that were never configured report `enable=255` and are skipped.
+Rooms that were never configured report `enable=255` and are skipped. Note
+that a configured room reports `enable` equal to its own device id, **not**
+`1`, so never test `enable === '1'`.
 
 ### Commands
 
 ```
-Set target temp:     cmd=1&roomid=<id>&temp=<C>&locktt=0&time=0
-Return to schedule:  cmd=1&roomid=<id>&prog&locktt=0&time=0
-Turn room off:       cmd=1&roomid=<id>&temp=0&locktt=0&time=0
+Set target temp:     cmd=1&roomid=<id>&temp=<C>&locktt=<0|1>&time=0
+Resume schedule:     cmd=1&roomid=<id>&temp=-1.0&locktt=0&time=0&pre=0
+Turn room off:       cmd=1&roomid=<id>&temp=0.0&locktt=1&time=0
 Hot water boost:     cmd=3&hw_boost_time=<seconds>
 Hot water off:       cmd=3&hw_off_time=<seconds>
 ```
 
-**Careful:** `prog` is a *bare flag* with no `=value`. The query string is
-built manually in `WundaApi.sendCommand` — passing `null` as the value emits
-the key alone. Do not replace this with `URLSearchParams`, which would emit
-`prog=` and break the command.
+`locktt` controls override lifetime:
+
+- `1` indefinite hold. This is what the official app sends. Sets `temp_pre`
+  bit `0x01` and clears the next-scheduled-change fields.
+- `0` hold only until the next scheduled set point change.
+
+**Resuming the schedule uses `temp=-1.0` with `pre=0`,** not a bare `prog`
+flag. Captured from the official app and confirmed: the room drops its
+override and reports the next scheduled set point. The `prog` flag appears in
+other implementations and may also work, but this is the verified form.
+
+`cmd.cgi` replies with a JSON room summary reflecting post-command state,
+which can be used instead of an immediate re-poll:
+
+```json
+{"rooms":[{"i":121,"n":"Kitchen","t":25.6,"h":49.9,"sp":19.0,
+           "tp":17,"off":0,"nsp":-1.0,"nt":0,"err":0}]}
+```
+
+`i` id, `n` name, `t` temp, `h` humidity, `sp` set point, `tp` temp_pre,
+`off` off flag, `nsp` next set point (-1 = none), `nt` next change epoch,
+`err` error code.
 
 ### Important state fields
 
@@ -87,9 +112,36 @@ the key alone. Do not replace this with `URLSearchParams`, which would emit
 Hot water lives on the hub device: `hw_mode_state` (1 = on),
 `hw_boost_state` (non-zero = override active).
 
-Other useful room fields: `temp` (set point), `t_hi` / `t_norm` / `t_lo`
-(comfort / eco / reduced presets). Sensor fields: `temp`, `rh`, `bat`.
-TRV fields: `vtemp`, `room_id`, `bat`.
+### Field reference (verified, HW v4 / firmware 1.1.2.0)
+
+**Room** (ids 121-150): `name`, `temp` (current set point, `0` = off),
+`t_lo` / `t_norm` / `t_hi` (reduced / eco / comfort presets), `temp_pre`,
+`heat`, `ntemp` + `ntime` (next scheduled set point and its epoch), `prg`,
+`lock`, `enable`, `tmax`, `zone`, `tbl` (weekly schedule bitmap), `alarm`.
+
+**Sensor** (ids 1-30): `t` (model, e.g. `BT6`), `v` (firmware), `temp`, `rh`,
+`bat`, `sig`, `s` (status), `alarm`. Rooms have no humidity or battery of
+their own; both come from the paired sensor.
+
+**Hub** (id 0): `device_sn`, `device_name`, `device_soft_version`,
+`device_hard_version`, `hw_mode_state`, `hw_boost_state`, `hw_sp`,
+`hw_app_cfg`, `dhw_en`, `holiday_en` / `holiday_start` / `holiday_stop`,
+`temp_no_frost`, `mode`, `mode_state`, plus a large block of OpenTherm
+(`ot_*`) fields.
+
+Hot water detection: `hw_mode_state` exists on every hub whether or not a
+hot water circuit is wired up, so it cannot be used for detection. Use
+`hw_app_cfg === '1'` or `dhw_en === '1'`.
+
+## Other endpoints (not currently used)
+
+- `GET /config/hardware.xml` — ~100KB static catalogue of device types with
+  localised display names. Useful for friendly model names; changes rarely.
+- `GET /getarch.cgi?room=<n>&begin=<epoch>&end=<epoch>` — historical archive.
+  Returns **binary** packed records, not text. Not yet decoded.
+
+The official app also sends a `Hub-Token` header containing a millisecond
+epoch. Purpose unconfirmed, most likely a cache-buster. We mirror it.
 
 ## HomeKit mapping decisions
 

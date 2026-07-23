@@ -21,7 +21,7 @@ export interface WundaPlatformConfig extends PlatformConfig {
   pollInterval?: number;
   /** Per-request timeout, in milliseconds. */
   requestTimeout?: number;
-  /** Expose the hot water circuit as a switch. */
+  /** Expose the hot water circuit as a switch. Auto-detected when unset. */
   exposeHotWater?: boolean;
   /** How long a hot water "on" lasts, in minutes. */
   hotWaterBoostMinutes?: number;
@@ -35,7 +35,6 @@ export const DEFAULTS = {
   pollInterval: 60,
   requestTimeout: 5000,
   hotWaterBoostMinutes: 60,
-  exposeHotWater: true,
   exposeBatteries: true,
 } as const;
 

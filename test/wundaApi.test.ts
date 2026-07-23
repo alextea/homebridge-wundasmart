@@ -1,0 +1,123 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import { parseSyncValues, sensorIdFromRoomId } from '../src/wundaApi';
+
+/**
+ * Builds a synthetic syncvalues.cgi body from device records, joined with a
+ * bare CR (0x0D) - the real separator used by the hub. Each record is either
+ * a raw string (caller controls every field) or an array of `key:value`
+ * pairs preceded by the two positional fields.
+ */
+function buildBody(records: string[]): string {
+  return records.join('\r');
+}
+
+function hubRecord(serial: string, hwVersion: string, extra = ''): string {
+  return `0;1000000000;device_sn:${serial};device_hard_version:${hwVersion};${extra}`;
+}
+
+describe('parseSyncValues', () => {
+  describe('HW v4 (live fixture)', () => {
+    const body = fs.readFileSync(path.join(__dirname, 'fixtures/syncvalues-hw4.txt'), 'utf8');
+    const snapshot = parseSyncValues(body);
+
+    it('parses hub metadata', () => {
+      expect(snapshot.hubSerial).toBe('TESTSERIAL0001');
+      expect(snapshot.hwVersion).toBe(4);
+      expect(snapshot.devices.get(0)?.deviceType).toBe('HUB');
+    });
+
+    it('classifies sensors and rooms by the v4 id ranges, pairing each room with its sensor', () => {
+      expect(snapshot.devices.get(1)?.deviceType).toBe('SENSOR');
+      expect(snapshot.devices.get(2)?.deviceType).toBe('SENSOR');
+      expect(snapshot.devices.get(3)?.deviceType).toBe('SENSOR');
+
+      const kitchen = snapshot.devices.get(121);
+      expect(kitchen?.deviceType).toBe('ROOM');
+      expect(kitchen?.name).toBe('Kitchen');
+      expect(sensorIdFromRoomId(121, 4)).toBe(1);
+      expect(kitchen?.sensorState?.temp).toBe('25.60');
+
+      const downstairs = snapshot.devices.get(122);
+      expect(downstairs?.name).toBe('Downstairs');
+      expect(downstairs?.sensorState?.temp).toBe('25.80');
+    });
+
+    it('skips unused slots (last-update timestamp of 0)', () => {
+      // Sensor ids 4-30 and TRV/UFH ids 31-94 are all reported with a
+      // timestamp of 0 in the fixture, i.e. never configured.
+      for (let id = 4; id <= 94; id++) {
+        expect(snapshot.devices.has(id)).toBe(false);
+      }
+    });
+
+    it('skips rooms that report enable=255 (never configured)', () => {
+      for (let id = 124; id <= 150; id++) {
+        expect(snapshot.devices.has(id)).toBe(false);
+      }
+    });
+
+    it('does not pick up configured rooms as unused or vice versa', () => {
+      expect(snapshot.devices.get(123)?.name).toBe('Upstairs');
+      expect(snapshot.devices.size).toBe(7); // hub + 3 sensors + 3 rooms
+    });
+  });
+
+  describe('HW v2 id ranges (synthetic)', () => {
+    function buildV2Body(): string {
+      return buildBody([
+        hubRecord('HW2SERIAL', '2.0'),
+        '1;1000000001;t:BT6;temp:20.00;rh:45.00;bat:80;', // sensor (1-30)
+        '31;1000000002;vtemp:19.50;room_id:0;bat:70;', // TRV (31-79)
+        '80;1000000003;ufh_flow:1;', // UFH (80-84)
+        '100;1000000004;name:LivingRoom;enable:100;t_hi:21.00;', // room (100-119)
+        '101;0;', // unused slot
+        '102;1000000005;enable:255;', // never-configured room
+      ]);
+    }
+
+    const snapshot = parseSyncValues(buildV2Body());
+
+    it('parses hub metadata for hardware v2', () => {
+      expect(snapshot.hubSerial).toBe('HW2SERIAL');
+      expect(snapshot.hwVersion).toBe(2);
+    });
+
+    it('classifies devices using the v2 id ranges', () => {
+      expect(snapshot.devices.get(0)?.deviceType).toBe('HUB');
+      expect(snapshot.devices.get(1)?.deviceType).toBe('SENSOR');
+      expect(snapshot.devices.get(31)?.deviceType).toBe('TRV');
+      expect(snapshot.devices.get(80)?.deviceType).toBe('UFH');
+
+      const room = snapshot.devices.get(100);
+      expect(room?.deviceType).toBe('ROOM');
+      expect(room?.name).toBe('LivingRoom');
+      expect(sensorIdFromRoomId(100, 2)).toBe(1);
+      expect(room?.sensorState?.temp).toBe('20.00');
+    });
+
+    it('skips the unused slot', () => {
+      expect(snapshot.devices.has(101)).toBe(false);
+    });
+
+    it('skips the enable=255 room', () => {
+      expect(snapshot.devices.has(102)).toBe(false);
+    });
+
+    it('only contains the configured devices', () => {
+      expect([...snapshot.devices.keys()].sort((a, b) => a - b)).toEqual([0, 1, 31, 80, 100]);
+    });
+  });
+
+  describe('error handling', () => {
+    it('throws when device_sn is missing', () => {
+      const body = buildBody(['0;1000000000;device_hard_version:4.0;']);
+      expect(() => parseSyncValues(body)).toThrow(/device_sn/);
+    });
+
+    it('throws when device_hard_version is missing', () => {
+      const body = buildBody(['0;1000000000;device_sn:TEST;']);
+      expect(() => parseSyncValues(body)).toThrow(/device_hard_version/);
+    });
+  });
+});

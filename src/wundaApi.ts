@@ -127,16 +127,21 @@ export interface WundaSnapshot {
 /**
  * Parse the body of syncvalues.cgi.
  *
- * One device per line. Each line is `field:value;field:value;...` with
+ * One device per record. Each record is `field:value;field:value;...` with
  * URL-encoded values. The first two semicolon-separated fields are positional:
- * [0] is the device id and [1] is zero for unused slots.
+ *   [0] device id
+ *   [1] last-update unix timestamp, or 0 when the slot is unused
+ *
+ * Records are separated by a BARE CARRIAGE RETURN (CR, 0x0D) with no line
+ * feed. Splitting on \n alone returns one giant record and parses nothing,
+ * so all three line endings are accepted here.
  */
 export function parseSyncValues(body: string): WundaSnapshot {
   const devices = new Map<number, WundaDevice>();
   let hubSerial: string | undefined;
   let hwVersion = 0;
 
-  for (const line of body.split(/\r?\n/)) {
+  for (const line of body.split(/\r\n|\r|\n/)) {
     if (!line.trim()) {
       continue;
     }
@@ -228,6 +233,34 @@ function safeDecode(value: string): string {
   }
 }
 
+/**
+ * cmd.cgi replies with a compact room summary reflecting post-command state.
+ * Using it avoids an extra poll round-trip after every write.
+ *
+ *   i    room id            n    room name
+ *   t    current temp       h    current humidity
+ *   sp   set point          tp   temp_pre bitmask
+ *   off  1 when off         nsp  next scheduled set point (-1 = none)
+ *   nt   next change (unix epoch, 0 = none)
+ *   err  error code
+ */
+export interface CommandRoomSummary {
+  i: number;
+  n?: string;
+  t?: number;
+  h?: number;
+  sp?: number;
+  tp?: number;
+  off?: number;
+  nsp?: number;
+  nt?: number;
+  err?: number;
+}
+
+export interface CommandResponse {
+  rooms?: CommandRoomSummary[];
+}
+
 export interface WundaApiOptions {
   host: string;
   username: string;
@@ -266,16 +299,16 @@ export class WundaApi {
    * Params with a `null` value are emitted as bare flags (e.g. `&prog`),
    * which the hub requires for some commands.
    */
-  async sendCommand(params: Record<string, string | number | null>): Promise<unknown> {
+  async sendCommand(params: Record<string, string | number | null>): Promise<CommandResponse> {
     const query = Object.entries(params)
       .map(([key, value]) => (value === null ? key : `${key}=${encodeURIComponent(String(value))}`))
       .join('&');
 
     const text = await this.request(`/cmd.cgi?${query}`);
     try {
-      return JSON.parse(text);
+      return JSON.parse(text) as CommandResponse;
     } catch {
-      return text;
+      return {};
     }
   }
 
@@ -288,19 +321,37 @@ export class WundaApi {
 
   // ---- Room / thermostat commands -------------------------------------------------
 
-  /** Manual override: hold this target temperature. */
-  async setRoomTemperature(roomId: number, temperature: number): Promise<void> {
-    await this.sendCommand({ cmd: 1, roomid: roomId, temp: temperature, locktt: 0, time: 0 });
+  /**
+   * Manual override: hold this target temperature.
+   *
+   * `locktt` controls how long the override survives:
+   *   1 -> indefinite hold (what the official app sends; sets temp_pre bit 0x01)
+   *   0 -> hold only until the next scheduled set point change
+   */
+  async setRoomTemperature(roomId: number, temperature: number, hold = true): Promise<CommandResponse> {
+    return this.sendCommand({
+      cmd: 1,
+      roomid: roomId,
+      temp: temperature.toFixed(1),
+      locktt: hold ? 1 : 0,
+      time: 0,
+    });
   }
 
-  /** Hand control back to the room's schedule. */
-  async setRoomToProgram(roomId: number): Promise<void> {
-    await this.sendCommand({ cmd: 1, roomid: roomId, prog: null, locktt: 0, time: 0 });
+  /**
+   * Cancel any manual override and hand control back to the room's schedule.
+   *
+   * The official app sends `temp=-1.0` with `pre=0` rather than the bare
+   * `prog` flag. Confirmed against a live hub: the room drops its override
+   * and reports the next scheduled set point.
+   */
+  async setRoomToProgram(roomId: number): Promise<CommandResponse> {
+    return this.sendCommand({ cmd: 1, roomid: roomId, temp: '-1.0', locktt: 0, time: 0, pre: 0 });
   }
 
-  /** Turn a room off by setting its target to zero. */
-  async setRoomOff(roomId: number): Promise<void> {
-    await this.setRoomTemperature(roomId, 0);
+  /** Turn a room off by holding a set point of zero. */
+  async setRoomOff(roomId: number): Promise<CommandResponse> {
+    return this.setRoomTemperature(roomId, 0);
   }
 
   // ---- Hot water commands ---------------------------------------------------------
@@ -325,7 +376,14 @@ export class WundaApi {
       try {
         const response = await fetch(url, {
           method: 'GET',
-          headers: { Authorization: this.authHeader },
+          headers: {
+            Authorization: this.authHeader,
+            // The official app sends a millisecond epoch here. Its purpose is
+            // unconfirmed (most likely a cache-buster); mirroring it is cheap
+            // and keeps requests indistinguishable from the app's.
+            'Hub-Token': String(Date.now()),
+            'User-Agent': 'homebridge-wundasmart',
+          },
           signal: AbortSignal.timeout(this.timeoutMs),
         });
 
