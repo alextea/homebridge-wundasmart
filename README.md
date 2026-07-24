@@ -110,7 +110,27 @@ Cooling is not offered, since this is a heating-only system.
 npm run build     # compile TypeScript to dist/
 npm run watch     # rebuild and run Homebridge in debug mode
 npm run lint
+npm test          # run the Jest unit tests
+npm run probe     # dump every device's raw state fields from a live hub
 ```
+
+`npm run probe` reads hub credentials from `--host`/`--username`/`--password`
+flags, environment variables, or a gitignored `.env` file (copy
+`.env.example`). Pass `--raw` to dump the unparsed `syncvalues.cgi` body
+instead, e.g. for capturing a new test fixture.
+
+`npm run watch` runs Homebridge against a **repo-local** storage directory
+(`.homebridge/`, gitignored) rather than your real `~/.homebridge`, so it
+never touches your actual smart home setup. First-time setup:
+
+```bash
+cp config.example.json .homebridge/config.json
+# then fill in the same host/username/password you put in .env
+npm run watch
+```
+
+Homebridge starts in insecure pairing mode (`-I`) with debug logging (`-D`);
+pair the printed PIN into the Home app to test end-to-end.
 
 See `CLAUDE.md` for a full description of the hub's API, the state bitmasks,
 and the conventions this codebase follows.
@@ -118,11 +138,11 @@ and the conventions this codebase follows.
 ## Roadmap
 
 - [x] Verify field names against a live HW v4 hub
+- [x] Unit tests for the parser with real captured fixtures
 - [ ] Verify against a HW v2 hub
 - [ ] Decode the binary `getarch.cgi` history format
 - [ ] Per-TRV accessories for rooms with multiple valves
 - [ ] Preset temperature editing via `setregister.cgi`
-- [ ] Unit tests for the parser with real captured fixtures
 - [ ] Away / holiday mode, if a command can be identified
 
 ## Credits
