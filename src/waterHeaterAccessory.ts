@@ -1,5 +1,6 @@
 import type { CharacteristicValue, PlatformAccessory, Service } from 'homebridge';
 
+import { runHubWrite } from './hapErrors.js';
 import type { WundaSmartPlatform } from './platform.js';
 import { DEFAULTS } from './settings.js';
 import { toInt, type WundaDevice, type WundaSnapshot } from './wundaApi.js';
@@ -64,13 +65,15 @@ export class WundaHotWaterAccessory {
   private async setOn(value: CharacteristicValue): Promise<void> {
     const boostMinutes = this.platform.pluginConfig.hotWaterBoostMinutes ?? DEFAULTS.hotWaterBoostMinutes;
 
-    if (value) {
-      this.platform.log.info(`Boosting hot water for ${boostMinutes} minutes`);
-      await this.platform.client.setHotWaterBoost(boostMinutes * 60);
-    } else {
-      this.platform.log.info('Cancelling hot water boost');
-      await this.platform.client.setHotWaterBoost(0);
-    }
+    await runHubWrite(this.platform.api, this.platform.log, 'Set hot water', async () => {
+      if (value) {
+        this.platform.log.info(`Boosting hot water for ${boostMinutes} minutes`);
+        await this.platform.client.setHotWaterBoost(boostMinutes * 60);
+      } else {
+        this.platform.log.info('Cancelling hot water boost');
+        await this.platform.client.setHotWaterBoost(0);
+      }
+    });
 
     await this.platform.refresh();
   }

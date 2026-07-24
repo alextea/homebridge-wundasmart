@@ -2,6 +2,7 @@ import type { CharacteristicValue, PlatformAccessory, Service } from 'homebridge
 
 import type { WundaSmartPlatform } from './platform.js';
 import { DEFAULTS, MAX_TEMP, MIN_TEMP, TEMP_STEP } from './settings.js';
+import { runHubWrite } from './hapErrors.js';
 import {
   decodeCurrentlyHeating,
   decodeTargetMode,
@@ -193,8 +194,11 @@ export class WundaThermostatAccessory {
 
   private async setTargetTemperature(value: CharacteristicValue): Promise<void> {
     const temperature = Number(value);
-    this.platform.log.info(`[${this.accessory.displayName}] Setting target temperature to ${temperature}C`);
-    await this.platform.client.setRoomTemperature(this.deviceId, temperature);
+    const name = this.accessory.displayName;
+    await runHubWrite(this.platform.api, this.platform.log, `[${name}] Set target temperature`, async () => {
+      this.platform.log.info(`[${name}] Setting target temperature to ${temperature}C`);
+      await this.platform.client.setRoomTemperature(this.deviceId, temperature);
+    });
     await this.platform.refresh();
   }
 
@@ -204,21 +208,27 @@ export class WundaThermostatAccessory {
 
     switch (value) {
       case Characteristic.TargetHeatingCoolingState.OFF:
-        this.platform.log.info(`[${name}] Turning off`);
-        await this.platform.client.setRoomOff(this.deviceId);
+        await runHubWrite(this.platform.api, this.platform.log, `[${name}] Turn off`, async () => {
+          this.platform.log.info(`[${name}] Turning off`);
+          await this.platform.client.setRoomOff(this.deviceId);
+        });
         break;
 
       case Characteristic.TargetHeatingCoolingState.HEAT: {
         // "Heat" means hold the room's comfort preset.
         const comfort = toFloat(this.state.t_hi) ?? 21;
-        this.platform.log.info(`[${name}] Holding comfort temperature ${comfort}C`);
-        await this.platform.client.setRoomTemperature(this.deviceId, comfort);
+        await runHubWrite(this.platform.api, this.platform.log, `[${name}] Hold comfort temperature`, async () => {
+          this.platform.log.info(`[${name}] Holding comfort temperature ${comfort}C`);
+          await this.platform.client.setRoomTemperature(this.deviceId, comfort);
+        });
         break;
       }
 
       case Characteristic.TargetHeatingCoolingState.AUTO:
-        this.platform.log.info(`[${name}] Returning to schedule`);
-        await this.platform.client.setRoomToProgram(this.deviceId);
+        await runHubWrite(this.platform.api, this.platform.log, `[${name}] Return to schedule`, async () => {
+          this.platform.log.info(`[${name}] Returning to schedule`);
+          await this.platform.client.setRoomToProgram(this.deviceId);
+        });
         break;
 
       default:
