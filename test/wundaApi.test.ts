@@ -63,6 +63,34 @@ describe('parseSyncValues', () => {
     });
   });
 
+  describe('HW v4 (second live capture, 2026-07-24)', () => {
+    const body = fs.readFileSync(path.join(__dirname, 'fixtures/syncvalues-live-2026-07-24.txt'), 'utf8');
+    const snapshot = parseSyncValues(body);
+
+    it('parses cleanly with the expected device counts', () => {
+      expect(snapshot.hwVersion).toBe(4);
+      expect(snapshot.devices.size).toBe(7); // hub + 3 sensors + 3 rooms
+      expect(snapshot.devices.get(0)?.deviceType).toBe('HUB');
+      expect(['1', '2', '3'].map(Number).every((id) => snapshot.devices.get(id)?.deviceType === 'SENSOR')).toBe(true);
+    });
+
+    it('matches the documented temp_pre/heat bitmask for idle rooms', () => {
+      // All three rooms were idle (no override, no demand) at capture time:
+      // temp_pre=4 (0x04, setpoint off) and heat=4 (0x04, meaning unknown, always set).
+      for (const id of [121, 122, 123]) {
+        const room = snapshot.devices.get(id);
+        expect(room?.state.temp_pre).toBe('4');
+        expect(room?.state.heat).toBe('4');
+      }
+    });
+
+    it('confirms hot water is not configured on this hub', () => {
+      const hub = snapshot.devices.get(0);
+      expect(hub?.state.hw_app_cfg).toBe('0');
+      expect(hub?.state.dhw_en).toBe('0');
+    });
+  });
+
   describe('HW v2 id ranges (synthetic)', () => {
     function buildV2Body(): string {
       return buildBody([

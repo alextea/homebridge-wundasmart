@@ -293,6 +293,11 @@ export class WundaApi {
     return parseSyncValues(body);
   }
 
+  /** Fetch the unparsed syncvalues.cgi body, e.g. for capturing test fixtures. */
+  async getRawSyncValues(): Promise<string> {
+    return this.request('/syncvalues.cgi');
+  }
+
   /**
    * Send a control command.
    *

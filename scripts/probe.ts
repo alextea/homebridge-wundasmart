@@ -7,6 +7,9 @@
  *
  * Credentials can also come from the environment (or a gitignored .env file
  * in the repo root): WUNDA_HOST, WUNDA_USERNAME, WUNDA_PASSWORD, WUNDA_TIMEOUT.
+ *
+ * Pass --raw to print the unparsed syncvalues.cgi body instead (e.g. for
+ * capturing a new test fixture).
  */
 import * as fs from 'fs';
 import * as path from 'path';
@@ -109,6 +112,11 @@ async function main(): Promise<void> {
     timeoutMs: config.timeoutMs,
     log: (message) => console.error(`[wunda] ${message}`),
   });
+
+  if (parseArgs(process.argv.slice(2)).raw) {
+    console.log(await api.getRawSyncValues());
+    return;
+  }
 
   console.log(`Probing ${config.host} ...\n`);
   const snapshot = await api.getDevices();
