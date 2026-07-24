@@ -157,26 +157,37 @@ describe('parseSyncValues', () => {
 });
 
 describe('decodeTargetMode', () => {
-  // These three temp_pre values were captured live against a real hub while
-  // manually cycling one room through Auto -> Heat -> Off in HomeKit, cross-
-  // checked against the official WundaSmart app's own displayed mode.
+  // These four temp_pre values were captured live against a real hub while
+  // manually cycling one room through Auto -> Heat -> Off (locktt=1 holds)
+  // and Eco (a locktt=0 hold), cross-checked against the official WundaSmart
+  // app's own displayed mode each time.
   it('decodes temp_pre=4 (idle, following schedule) as AUTO - confirmed live', () => {
     expect(decodeTargetMode(4)).toBe('AUTO');
   });
 
-  it('decodes temp_pre=17 (0x10|0x01, manual heat hold) as HEAT - confirmed live', () => {
+  it('decodes temp_pre=17 (0x10|0x01, indefinite manual heat hold) as HEAT - confirmed live', () => {
     expect(decodeTargetMode(17)).toBe('HEAT');
   });
 
-  it('decodes temp_pre=5 (0x04|0x01, manual off hold) as OFF - confirmed live', () => {
+  it('decodes temp_pre=5 (0x04|0x01, indefinite manual off hold) as OFF - confirmed live', () => {
     // Regression test: the previous logic required MANUAL_OVERRIDE (0x10) to
     // be set alongside SETPOINT_OFF (0x04) to report OFF, but a real off-hold
     // never sets 0x10 - only 0x01|0x04 - so it silently fell through to AUTO.
     expect(decodeTargetMode(5)).toBe('OFF');
   });
 
-  it('treats any override (bit 0x01) without SETPOINT_OFF as HEAT', () => {
+  it('decodes temp_pre=16 (0x10 alone, hold-until-next-schedule-change) as HEAT - confirmed live', () => {
+    // Regression test: locktt=0 sets MANUAL_OVERRIDE (0x10) instead of
+    // OVERRIDE_UNTIL_NEXT (0x01). The previous logic only checked 0x01 for
+    // "an override is active", so this fell through to AUTO even though the
+    // Wunda app itself showed the room held at a preset "until next schedule
+    // change".
+    expect(decodeTargetMode(16)).toBe('HEAT');
+  });
+
+  it('treats any override (either 0x01 or 0x10) without SETPOINT_OFF as HEAT', () => {
     expect(decodeTargetMode(0x01)).toBe('HEAT');
+    expect(decodeTargetMode(0x10)).toBe('HEAT');
   });
 
   it('treats no override bit as AUTO regardless of other bits', () => {

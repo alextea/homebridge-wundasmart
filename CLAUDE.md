@@ -68,9 +68,15 @@ Hot water off:       cmd=3&hw_off_time=<seconds>
 
 `locktt` controls override lifetime:
 
-- `1` indefinite hold. This is what the official app sends. Sets `temp_pre`
-  bit `0x01` and clears the next-scheduled-change fields.
-- `0` hold only until the next scheduled set point change.
+- `1` indefinite hold, cleared only by a manual change. This is what the
+  official app sends for Off/Heat. Sets `temp_pre` bit `0x01` and clears the
+  next-scheduled-change fields (`ntemp`/`ntime`).
+- `0` hold until the next scheduled set point change, then it clears itself.
+  Sets `temp_pre` bit `0x10` instead of `0x01`, and leaves `ntemp`/`ntime`
+  intact so the hub still knows when to revert. Confirmed live: holding a
+  room at its Eco preset (`t_norm`) with `locktt=0` produced `temp_pre=16`
+  (`0x10` alone), and the official app itself labelled it "will change at the
+  next schedule change".
 
 **Resuming the schedule uses `temp=-1.0` with `pre=0`,** not a bare `prog`
 flag. Captured from the official app and confirmed: the room drops its
@@ -95,29 +101,34 @@ which can be used instead of an immediate re-poll:
 
 | Bit | Meaning |
 |---|---|
-| 0x01 | An override is active (see below - this is the bit that actually matters) |
+| 0x01 | Set by an indefinite override (`locktt=1`) |
 | 0x04 | Set point is "off" |
-| 0x10 | Seen set during a manual HEAT hold; never seen during a manual OFF hold |
+| 0x10 | Set by a schedule-bounded override (`locktt=0`) |
 | 0x20 | Heating demand |
 | 0x80 | Adaptive start active |
 
-**To derive HomeKit's target mode: check bit 0x01 first, not 0x10.** Confirmed
-against a live hub by cycling one room through Auto -> Heat -> Off in HomeKit
-and cross-checking the official WundaSmart app's own displayed mode at each
-step:
+**To derive HomeKit's target mode: an override is active whenever *either*
+0x01 or 0x10 is set - not just 0x01.** Confirmed against a live hub across all
+four combinations (cycling Auto -> Heat -> Off via `locktt=1`, plus an Eco
+hold via `locktt=0`), cross-checking the official WundaSmart app's own
+displayed mode each time:
 
-| State | `temp_pre` | Mode |
-|---|---|---|
-| Idle, following schedule | `4` (`0x04` alone) | AUTO |
-| Manual HEAT hold | `17` (`0x10\|0x01`) | HEAT |
-| Manual OFF hold | `5` (`0x04\|0x01`) | OFF |
+| State | `temp_pre` | 0x01 | 0x04 | 0x10 | Mode |
+|---|---|---|---|---|---|
+| Idle, following schedule | `4` | | X | | AUTO |
+| Indefinite HEAT hold (`locktt=1`) | `17` | X | | X | HEAT |
+| Indefinite OFF hold (`locktt=1`) | `5` | X | X | | OFF |
+| Schedule-bounded hold, e.g. Eco (`locktt=0`) | `16` | | | X | HEAT |
 
-So: no `0x01` -> AUTO. `0x01` with `0x04` -> OFF. `0x01` without `0x04` ->
-HEAT. `0x10` is *not* a reliable "override active" signal - it was absent
-during the OFF hold - and isn't needed to derive the mode at all. See
-`decodeTargetMode` in `wundaApi.ts`, which is the pure, unit-tested
-implementation of this table; `thermostatAccessory.ts` must not reimplement
-this bit logic inline.
+So: no `0x01` and no `0x10` -> AUTO (0x04 alone just means the schedule
+currently wants 0 - it doesn't imply an override). With an override active
+(`0x01` or `0x10`), `0x04` set -> OFF, otherwise -> HEAT. A schedule-bounded
+hold at a nonzero temperature (any of the three presets) still reads as HEAT
+in HomeKit, since HomeKit has no fourth mode for "manually held until the
+next schedule change" - `0x01` vs `0x10` only matters for *how long* the hold
+lasts, not what HomeKit shows. See `decodeTargetMode` in `wundaApi.ts`, which
+is the pure, unit-tested implementation of this table; `thermostatAccessory.ts`
+must not reimplement this bit logic inline.
 
 `heat` (room) is a bitmask:
 
@@ -169,13 +180,21 @@ epoch. Purpose unconfirmed, most likely a cache-buster. We mirror it.
 - WundaSmart reports a set point of `0` for an off room. HomeKit rejects that,
   so `getTargetTemperature` clamps to `MIN_TEMP`.
 - Hot water is a Switch because HomeKit has no water-heater service.
-- Away is also a Switch, for the same reason (no HomeKit vacation concept). ON
-  holds every configured room at `t_lo` (reduced preset); OFF returns them all
-  to schedule. It's a plugin-level convenience built from already-verified
+- Away, Comfort, Eco, and Reduced are also Switches, for the same reason (no
+  HomeKit vacation/preset concept). Each holds every configured room at one
+  preset temperature (`t_hi`/`t_norm`/`t_lo`) when on, and returns them all to
+  schedule when off - a plugin-level convenience built from already-verified
   per-room commands (`setRoomTemperature`/`setRoomToProgram`), not the hub's
-  own native holiday mode (`holiday_en`) - that command is still unidentified.
-  Its `isOn()` is derived from current room state, not stored, so it stays
-  accurate if a room changes some other way. See `awayAccessory.ts`.
+  own native holiday mode (`holiday_en`), which remains unidentified. Away
+  uses an indefinite hold (`locktt=1`); Comfort/Eco/Reduced hold only until
+  the next schedule change (`locktt=0`) - see the `hold` field on
+  `PresetSwitchDefinition`. Each switch's `isOn()` is derived from current
+  room state, not stored, so it stays accurate if a room changes some other
+  way - and correctly flips other preset switches off when one is turned on.
+  Away and Reduced both target `t_lo`, so they can't be told apart from hub
+  state alone if both happen to read "on" at once; this is a known cosmetic
+  limitation, not a functional one (the hub's actual `locktt` is always set
+  correctly regardless). See `presetSwitchAccessory.ts`.
 
 ## Conventions
 

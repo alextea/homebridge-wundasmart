@@ -11,9 +11,52 @@ import { DEFAULTS, PLATFORM_NAME, PLUGIN_NAME, type WundaPlatformConfig } from '
 import { configuredRooms, WundaApi, type WundaDevice, type WundaSnapshot } from './wundaApi.js';
 import { WundaThermostatAccessory } from './thermostatAccessory.js';
 import { WundaHotWaterAccessory } from './waterHeaterAccessory.js';
-import { WundaAwayAccessory } from './awayAccessory.js';
+import { WundaPresetSwitchAccessory, type PresetSwitchDefinition } from './presetSwitchAccessory.js';
 
-type AccessoryHandler = WundaThermostatAccessory | WundaHotWaterAccessory | WundaAwayAccessory;
+type AccessoryHandler = WundaThermostatAccessory | WundaHotWaterAccessory | WundaPresetSwitchAccessory;
+
+/**
+ * "Away" and the three WundaSmart room presets, each exposed as a Switch
+ * that holds every configured room at one preset temperature. idSuffix keeps
+ * Away's existing accessory identity stable (it shipped before this list
+ * existed); the others are new, so their id doesn't need to match anything.
+ */
+const PRESET_SWITCH_DEFINITIONS: Array<
+  PresetSwitchDefinition & { idSuffix: string; enabled: (config: WundaPlatformConfig) => boolean }
+> = [
+  {
+    idSuffix: 'away',
+    name: 'Away',
+    presetField: 't_lo',
+    hold: true,
+    fallbackTemp: 16,
+    enabled: (config) => config.exposeAway ?? DEFAULTS.exposeAway,
+  },
+  {
+    idSuffix: 'preset.comfort',
+    name: 'Comfort',
+    presetField: 't_hi',
+    hold: false,
+    fallbackTemp: 21,
+    enabled: (config) => config.exposePresetSwitches ?? DEFAULTS.exposePresetSwitches,
+  },
+  {
+    idSuffix: 'preset.eco',
+    name: 'Eco',
+    presetField: 't_norm',
+    hold: false,
+    fallbackTemp: 19,
+    enabled: (config) => config.exposePresetSwitches ?? DEFAULTS.exposePresetSwitches,
+  },
+  {
+    idSuffix: 'preset.reduced',
+    name: 'Reduced',
+    presetField: 't_lo',
+    hold: false,
+    fallbackTemp: 17,
+    enabled: (config) => config.exposePresetSwitches ?? DEFAULTS.exposePresetSwitches,
+  },
+];
 
 export class WundaSmartPlatform implements DynamicPlatformPlugin {
   public readonly Service: typeof Service;
@@ -135,14 +178,20 @@ export class WundaSmartPlatform implements DynamicPlatformPlugin {
       this.registerAccessory(hub, 'Hot Water', (accessory) => new WundaHotWaterAccessory(this, accessory, hub));
     }
 
-    const exposeAway = this.config.exposeAway ?? DEFAULTS.exposeAway;
-    if (exposeAway && hub) {
-      // No single physical device backs "Away" - reuse the hub's numeric
-      // deviceId (so the refresh loop's snapshot lookup always resolves) but
-      // give it its own stable id so it gets its own accessory identity.
-      const awayDevice: WundaDevice = { ...hub, id: `${hub.id}.away` };
-      seen.add(awayDevice.id);
-      this.registerAccessory(awayDevice, 'Away', (accessory) => new WundaAwayAccessory(this, accessory, awayDevice));
+    if (hub) {
+      for (const definition of PRESET_SWITCH_DEFINITIONS) {
+        if (!definition.enabled(this.config)) {
+          continue;
+        }
+        // No single physical device backs a preset switch - reuse the hub's
+        // numeric deviceId (so the refresh loop's snapshot lookup always
+        // resolves) but give it its own stable id for its own identity.
+        const presetDevice: WundaDevice = { ...hub, id: `${hub.id}.${definition.idSuffix}` };
+        seen.add(presetDevice.id);
+        this.registerAccessory(presetDevice, definition.name, (accessory) =>
+          new WundaPresetSwitchAccessory(this, accessory, presetDevice, definition),
+        );
+      }
     }
 
     // Drop accessories that are no longer present on the hub.

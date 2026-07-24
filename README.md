@@ -15,9 +15,11 @@ network. No cloud account, no internet round-trip.
 - Room temperature and humidity from the paired thermostat, with fallback to
   averaging TRV readings for rooms without one
 - Hot water exposed as a **Switch** with a configurable boost duration
-- An **Away** switch that holds every configured room at its reduced preset,
-  and returns them to schedule when turned off - handy for a HomeKit
-  automation on "last person leaves" / "first person arrives"
+- An **Away** switch that holds every configured room at its reduced preset
+  indefinitely, and returns them to schedule when turned off - handy for a
+  HomeKit automation on "last person leaves" / "first person arrives"
+- **Comfort**, **Eco**, and **Reduced** switches that hold every configured
+  room at that WundaSmart preset until the next scheduled change
 - Battery level and low-battery warnings for battery-powered devices
 - Rooms can be excluded by name
 
@@ -77,6 +79,7 @@ Use the Homebridge UI, or add this to `config.json`:
       "hotWaterBoostMinutes": 60,
       "exposeBatteries": true,
       "exposeAway": true,
+      "exposePresetSwitches": true,
       "excludeRooms": []
     }
   ]
@@ -94,7 +97,8 @@ Use the Homebridge UI, or add this to `config.json`:
 | `hotWaterBoostMinutes` | `60` | How long a hot water "on" lasts |
 | `exposeBatteries` | `true` | Expose battery level characteristics |
 | `exposeAway` | `true` | Expose the Away switch |
-| `excludeRooms` | `[]` | Room names to skip (also skipped by Away) |
+| `exposePresetSwitches` | `true` | Expose the Comfort/Eco/Reduced switches |
+| `excludeRooms` | `[]` | Room names to skip (also skipped by Away and the preset switches) |
 
 ## How modes map
 
@@ -108,20 +112,31 @@ HomeKit's thermostat model does not match WundaSmart's exactly. The mapping:
 
 Cooling is not offered, since this is a heating-only system.
 
-## Away mode
+## Preset switches (Away, Comfort, Eco, Reduced)
 
-HomeKit has no native "away" concept for thermostats, so it's exposed as a
-Switch (like Hot Water):
+HomeKit has no concept matching a whole-house preset override, so each one is
+exposed as a Switch (like Hot Water):
 
-- **On** holds every configured room at its reduced preset (`t_lo`) via the
-  same manual-hold command HEAT uses, just at a lower temperature.
-- **Off** returns every configured room to its own schedule.
+| Switch | Holds every room at | Clears |
+|---|---|---|
+| **Away** | Reduced preset (`t_lo`) | Only on a manual change (indefinite) |
+| **Comfort** | Comfort preset (`t_hi`) | Automatically, at the next scheduled change |
+| **Eco** | Eco preset (`t_norm`) | Automatically, at the next scheduled change |
+| **Reduced** | Reduced preset (`t_lo`) | Automatically, at the next scheduled change |
 
-The switch's displayed state is derived from the hub, not stored: it reads
-"on" only while every room is actually held at its reduced preset, so it
-stays accurate if you change a room some other way.
+Turning one on holds every configured room at that temperature; turning it
+off returns them all to their own schedule right away (it doesn't wait for
+the automatic clear). Since Away and Reduced target the same temperature,
+they can look the same from the hub's point of view if both happen to read
+"on" - a cosmetic quirk, not a functional one; the actual hold duration sent
+to the hub is always correct.
 
-This is a plugin-level convenience built from already-verified per-room
+Each switch's displayed state is derived from live hub state, not stored: it
+reads "on" only while every room actually matches, so it stays accurate if
+you change a room some other way, and turning on one preset switch correctly
+turns any other one off on the next poll.
+
+These are a plugin-level convenience built from already-verified per-room
 commands, not the hub's own native holiday mode (`holiday_en`) - the command
 for that hasn't been reverse-engineered yet (see Roadmap).
 
@@ -161,7 +176,8 @@ and the conventions this codebase follows.
 - [x] Verify field names against a live HW v4 hub
 - [x] Unit tests for the parser with real captured fixtures
 - [x] Verify read/write commands end-to-end inside real Homebridge
-- [x] Away mode (plugin-level, via reduced-preset holds)
+- [x] Away mode (plugin-level, via an indefinite reduced-preset hold)
+- [x] Comfort/Eco/Reduced preset switches (plugin-level, schedule-bounded holds)
 - [ ] Verify against a HW v2 hub
 - [ ] Decode the binary `getarch.cgi` history format
 - [ ] Per-TRV accessories for rooms with multiple valves
