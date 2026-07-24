@@ -449,6 +449,28 @@ export const HEAT = {
   DEMAND: 0x02,
 } as const;
 
+export type ThermostatMode = 'OFF' | 'HEAT' | 'AUTO';
+
+/**
+ * Derives the room's HomeKit target mode from temp_pre. Confirmed against a
+ * live hub: an active override always sets OVERRIDE_UNTIL_NEXT (0x01),
+ * regardless of direction. Paired with SETPOINT_OFF (0x04) it's a manual OFF
+ * hold; otherwise it's a manual HEAT hold. MANUAL_OVERRIDE (0x10) is only
+ * observed set during a HEAT hold, never an OFF hold, so it can't be used to
+ * detect OFF - 0x01 is the actual "an override is active" signal.
+ */
+export function decodeTargetMode(tempPre: number): ThermostatMode {
+  if ((tempPre & TEMP_PRE.OVERRIDE_UNTIL_NEXT) === 0) {
+    return 'AUTO';
+  }
+  return (tempPre & TEMP_PRE.SETPOINT_OFF) !== 0 ? 'OFF' : 'HEAT';
+}
+
+/** Whether the room is actively delivering heat right now, per the `heat` bitmask. */
+export function decodeCurrentlyHeating(heat: number): boolean {
+  return (heat & HEAT.DELIVERING) !== 0;
+}
+
 export function toInt(value: string | undefined, fallback = 0): number {
   if (value === undefined) {
     return fallback;

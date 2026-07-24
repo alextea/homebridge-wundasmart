@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { parseSyncValues, sensorIdFromRoomId } from '../src/wundaApi';
+import { decodeCurrentlyHeating, decodeTargetMode, parseSyncValues, sensorIdFromRoomId } from '../src/wundaApi';
 
 /**
  * Builds a synthetic syncvalues.cgi body from device records, joined with a
@@ -147,5 +147,51 @@ describe('parseSyncValues', () => {
       const body = buildBody(['0;1000000000;device_sn:TEST;']);
       expect(() => parseSyncValues(body)).toThrow(/device_hard_version/);
     });
+  });
+});
+
+describe('decodeTargetMode', () => {
+  // These three temp_pre values were captured live against a real hub while
+  // manually cycling one room through Auto -> Heat -> Off in HomeKit, cross-
+  // checked against the official WundaSmart app's own displayed mode.
+  it('decodes temp_pre=4 (idle, following schedule) as AUTO - confirmed live', () => {
+    expect(decodeTargetMode(4)).toBe('AUTO');
+  });
+
+  it('decodes temp_pre=17 (0x10|0x01, manual heat hold) as HEAT - confirmed live', () => {
+    expect(decodeTargetMode(17)).toBe('HEAT');
+  });
+
+  it('decodes temp_pre=5 (0x04|0x01, manual off hold) as OFF - confirmed live', () => {
+    // Regression test: the previous logic required MANUAL_OVERRIDE (0x10) to
+    // be set alongside SETPOINT_OFF (0x04) to report OFF, but a real off-hold
+    // never sets 0x10 - only 0x01|0x04 - so it silently fell through to AUTO.
+    expect(decodeTargetMode(5)).toBe('OFF');
+  });
+
+  it('treats any override (bit 0x01) without SETPOINT_OFF as HEAT', () => {
+    expect(decodeTargetMode(0x01)).toBe('HEAT');
+  });
+
+  it('treats no override bit as AUTO regardless of other bits', () => {
+    expect(decodeTargetMode(0)).toBe('AUTO');
+    expect(decodeTargetMode(0x04)).toBe('AUTO'); // setpoint off, but no override - e.g. schedule currently at 0
+    expect(decodeTargetMode(0x20)).toBe('AUTO'); // demand bit alone
+    expect(decodeTargetMode(0x80)).toBe('AUTO'); // adaptive start alone
+  });
+});
+
+describe('decodeCurrentlyHeating', () => {
+  it('is false for heat=4 (idle, no delivery/demand bits) - confirmed live', () => {
+    expect(decodeCurrentlyHeating(4)).toBe(false);
+  });
+
+  it('is true when the delivering bit (0x01) is set', () => {
+    expect(decodeCurrentlyHeating(0x01)).toBe(true);
+    expect(decodeCurrentlyHeating(0x01 | 0x04)).toBe(true);
+  });
+
+  it('is false when only the demand bit (0x02) is set', () => {
+    expect(decodeCurrentlyHeating(0x02)).toBe(false);
   });
 });

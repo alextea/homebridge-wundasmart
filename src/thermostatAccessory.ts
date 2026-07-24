@@ -3,8 +3,8 @@ import type { CharacteristicValue, PlatformAccessory, Service } from 'homebridge
 import type { WundaSmartPlatform } from './platform.js';
 import { DEFAULTS, MAX_TEMP, MIN_TEMP, TEMP_STEP } from './settings.js';
 import {
-  HEAT,
-  TEMP_PRE,
+  decodeCurrentlyHeating,
+  decodeTargetMode,
   toFloat,
   toInt,
   type WundaDevice,
@@ -162,28 +162,19 @@ export class WundaThermostatAccessory {
 
   private getTargetHeatingCoolingState(): CharacteristicValue {
     const { Characteristic } = this.platform;
-    const tempPre = toInt(this.state.temp_pre);
-
-    const manuallyOff =
-      (tempPre & (TEMP_PRE.MANUAL_OVERRIDE | TEMP_PRE.SETPOINT_OFF)) ===
-      (TEMP_PRE.MANUAL_OVERRIDE | TEMP_PRE.SETPOINT_OFF);
-    if (manuallyOff) {
-      return Characteristic.TargetHeatingCoolingState.OFF;
+    switch (decodeTargetMode(toInt(this.state.temp_pre))) {
+      case 'OFF':
+        return Characteristic.TargetHeatingCoolingState.OFF;
+      case 'HEAT':
+        return Characteristic.TargetHeatingCoolingState.HEAT;
+      default:
+        return Characteristic.TargetHeatingCoolingState.AUTO;
     }
-
-    const manuallyHeating =
-      (tempPre & (TEMP_PRE.MANUAL_OVERRIDE | TEMP_PRE.ADAPTIVE_START)) === TEMP_PRE.MANUAL_OVERRIDE;
-    if (manuallyHeating) {
-      return Characteristic.TargetHeatingCoolingState.HEAT;
-    }
-
-    return Characteristic.TargetHeatingCoolingState.AUTO;
   }
 
   private getCurrentHeatingCoolingState(): CharacteristicValue {
     const { Characteristic } = this.platform;
-    const heat = toInt(this.state.heat);
-    return heat & HEAT.DELIVERING
+    return decodeCurrentlyHeating(toInt(this.state.heat))
       ? Characteristic.CurrentHeatingCoolingState.HEAT
       : Characteristic.CurrentHeatingCoolingState.OFF;
   }

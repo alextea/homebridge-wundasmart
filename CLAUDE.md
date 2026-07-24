@@ -95,11 +95,29 @@ which can be used instead of an immediate re-poll:
 
 | Bit | Meaning |
 |---|---|
-| 0x01 | Manual override until next override |
+| 0x01 | An override is active (see below - this is the bit that actually matters) |
 | 0x04 | Set point is "off" |
-| 0x10 | A manual override is active |
+| 0x10 | Seen set during a manual HEAT hold; never seen during a manual OFF hold |
 | 0x20 | Heating demand |
 | 0x80 | Adaptive start active |
+
+**To derive HomeKit's target mode: check bit 0x01 first, not 0x10.** Confirmed
+against a live hub by cycling one room through Auto -> Heat -> Off in HomeKit
+and cross-checking the official WundaSmart app's own displayed mode at each
+step:
+
+| State | `temp_pre` | Mode |
+|---|---|---|
+| Idle, following schedule | `4` (`0x04` alone) | AUTO |
+| Manual HEAT hold | `17` (`0x10\|0x01`) | HEAT |
+| Manual OFF hold | `5` (`0x04\|0x01`) | OFF |
+
+So: no `0x01` -> AUTO. `0x01` with `0x04` -> OFF. `0x01` without `0x04` ->
+HEAT. `0x10` is *not* a reliable "override active" signal - it was absent
+during the OFF hold - and isn't needed to derive the mode at all. See
+`decodeTargetMode` in `wundaApi.ts`, which is the pure, unit-tested
+implementation of this table; `thermostatAccessory.ts` must not reimplement
+this bit logic inline.
 
 `heat` (room) is a bitmask:
 
