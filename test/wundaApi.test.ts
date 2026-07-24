@@ -1,6 +1,12 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { decodeCurrentlyHeating, decodeTargetMode, parseSyncValues, sensorIdFromRoomId } from '../src/wundaApi';
+import {
+  configuredRooms,
+  decodeCurrentlyHeating,
+  decodeTargetMode,
+  parseSyncValues,
+  sensorIdFromRoomId,
+} from '../src/wundaApi';
 
 /**
  * Builds a synthetic syncvalues.cgi body from device records, joined with a
@@ -193,5 +199,24 @@ describe('decodeCurrentlyHeating', () => {
 
   it('is false when only the demand bit (0x02) is set', () => {
     expect(decodeCurrentlyHeating(0x02)).toBe(false);
+  });
+});
+
+describe('configuredRooms', () => {
+  const body = fs.readFileSync(path.join(__dirname, 'fixtures/syncvalues-hw4.txt'), 'utf8');
+  const snapshot = parseSyncValues(body);
+
+  it('returns every room when nothing is excluded', () => {
+    const names = configuredRooms(snapshot).map((room) => room.name).sort();
+    expect(names).toEqual(['Downstairs', 'Kitchen', 'Upstairs']);
+  });
+
+  it('excludes rooms by name, case-insensitively', () => {
+    const names = configuredRooms(snapshot, ['kitchen']).map((room) => room.name).sort();
+    expect(names).toEqual(['Downstairs', 'Upstairs']);
+  });
+
+  it('excludes nothing when the list is empty', () => {
+    expect(configuredRooms(snapshot, []).length).toBe(3);
   });
 });

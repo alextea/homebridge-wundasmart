@@ -4,11 +4,10 @@ Homebridge plugin that brings a [WundaSmart](https://wundasmart.com) heating
 system into Apple HomeKit, talking to the Hub Switch directly over your local
 network. No cloud account, no internet round-trip.
 
-> **Status: parser verified against a live hub.** The syncvalues parser and
-> state mapping have been validated against a real WundaSmart Hub Switch
-> (HW v4, firmware 1.1.2.0) using a captured response, included as a test
-> fixture. The write commands are transcribed from official-app traffic but
-> have not yet been replayed from the plugin itself.
+> **Status: verified end-to-end against a live hub.** The syncvalues parser,
+> state mapping, and read/write commands have all been exercised against a
+> real WundaSmart Hub Switch (HW v4, firmware 1.1.2.0) running inside real
+> Homebridge, cross-checked against the official WundaSmart app.
 
 ## Features
 
@@ -16,6 +15,9 @@ network. No cloud account, no internet round-trip.
 - Room temperature and humidity from the paired thermostat, with fallback to
   averaging TRV readings for rooms without one
 - Hot water exposed as a **Switch** with a configurable boost duration
+- An **Away** switch that holds every configured room at its reduced preset,
+  and returns them to schedule when turned off - handy for a HomeKit
+  automation on "last person leaves" / "first person arrives"
 - Battery level and low-battery warnings for battery-powered devices
 - Rooms can be excluded by name
 
@@ -74,6 +76,7 @@ Use the Homebridge UI, or add this to `config.json`:
       "pollInterval": 60,
       "hotWaterBoostMinutes": 60,
       "exposeBatteries": true,
+      "exposeAway": true,
       "excludeRooms": []
     }
   ]
@@ -90,7 +93,8 @@ Use the Homebridge UI, or add this to `config.json`:
 | `exposeHotWater` | auto | Expose hot water as a switch. Auto-detected from the hub when unset |
 | `hotWaterBoostMinutes` | `60` | How long a hot water "on" lasts |
 | `exposeBatteries` | `true` | Expose battery level characteristics |
-| `excludeRooms` | `[]` | Room names to skip |
+| `exposeAway` | `true` | Expose the Away switch |
+| `excludeRooms` | `[]` | Room names to skip (also skipped by Away) |
 
 ## How modes map
 
@@ -103,6 +107,23 @@ HomeKit's thermostat model does not match WundaSmart's exactly. The mapping:
 | **Auto** | Room follows its own schedule |
 
 Cooling is not offered, since this is a heating-only system.
+
+## Away mode
+
+HomeKit has no native "away" concept for thermostats, so it's exposed as a
+Switch (like Hot Water):
+
+- **On** holds every configured room at its reduced preset (`t_lo`) via the
+  same manual-hold command HEAT uses, just at a lower temperature.
+- **Off** returns every configured room to its own schedule.
+
+The switch's displayed state is derived from the hub, not stored: it reads
+"on" only while every room is actually held at its reduced preset, so it
+stays accurate if you change a room some other way.
+
+This is a plugin-level convenience built from already-verified per-room
+commands, not the hub's own native holiday mode (`holiday_en`) - the command
+for that hasn't been reverse-engineered yet (see Roadmap).
 
 ## Development
 
@@ -139,11 +160,13 @@ and the conventions this codebase follows.
 
 - [x] Verify field names against a live HW v4 hub
 - [x] Unit tests for the parser with real captured fixtures
+- [x] Verify read/write commands end-to-end inside real Homebridge
+- [x] Away mode (plugin-level, via reduced-preset holds)
 - [ ] Verify against a HW v2 hub
 - [ ] Decode the binary `getarch.cgi` history format
 - [ ] Per-TRV accessories for rooms with multiple valves
 - [ ] Preset temperature editing via `setregister.cgi`
-- [ ] Away / holiday mode, if a command can be identified
+- [ ] Native hub holiday mode (`holiday_en`/`holiday_start`/`holiday_stop`), if a command can be identified
 
 ## Credits
 

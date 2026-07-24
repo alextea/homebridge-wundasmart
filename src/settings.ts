@@ -25,6 +25,8 @@ export interface WundaPlatformConfig extends PlatformConfig {
   exposeHotWater?: boolean;
   /** How long a hot water "on" lasts, in minutes. */
   hotWaterBoostMinutes?: number;
+  /** Expose an "Away" switch that holds every configured room at its reduced preset. */
+  exposeAway?: boolean;
   /** Expose battery level / low battery for TRVs and thermostats. */
   exposeBatteries?: boolean;
   /** Rooms to skip, by name. */
@@ -36,6 +38,7 @@ export const DEFAULTS = {
   requestTimeout: 5000,
   hotWaterBoostMinutes: 60,
   exposeBatteries: true,
+  exposeAway: true,
 } as const;
 
 /** HomeKit thermostat bounds. WundaSmart reports 0 for "off", which we clamp. */

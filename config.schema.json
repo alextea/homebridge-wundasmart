@@ -67,6 +67,12 @@
         "type": "boolean",
         "default": true
       },
+      "exposeAway": {
+        "title": "Expose an Away switch",
+        "type": "boolean",
+        "default": true,
+        "description": "A switch that holds every configured room at its reduced preset when on, and returns them to their schedule when off. Handy for a HomeKit automation on \"last person leaves\" / \"first person arrives\"."
+      },
       "excludeRooms": {
         "title": "Rooms to exclude",
         "type": "array",

@@ -124,6 +124,14 @@ export interface WundaSnapshot {
   devices: Map<number, WundaDevice>;
 }
 
+/** Rooms in a snapshot, excluding any whose name matches (case-insensitively) one in `excludeNames`. */
+export function configuredRooms(snapshot: WundaSnapshot, excludeNames: readonly string[] = []): WundaDevice[] {
+  const excluded = new Set(excludeNames.map((name) => name.toLowerCase()));
+  return [...snapshot.devices.values()].filter(
+    (device) => device.deviceType === 'ROOM' && device.name && !excluded.has(device.name.toLowerCase()),
+  );
+}
+
 /**
  * Parse the body of syncvalues.cgi.
  *

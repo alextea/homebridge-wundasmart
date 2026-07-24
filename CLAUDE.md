@@ -169,6 +169,13 @@ epoch. Purpose unconfirmed, most likely a cache-buster. We mirror it.
 - WundaSmart reports a set point of `0` for an off room. HomeKit rejects that,
   so `getTargetTemperature` clamps to `MIN_TEMP`.
 - Hot water is a Switch because HomeKit has no water-heater service.
+- Away is also a Switch, for the same reason (no HomeKit vacation concept). ON
+  holds every configured room at `t_lo` (reduced preset); OFF returns them all
+  to schedule. It's a plugin-level convenience built from already-verified
+  per-room commands (`setRoomTemperature`/`setRoomToProgram`), not the hub's
+  own native holiday mode (`holiday_en`) - that command is still unidentified.
+  Its `isOn()` is derived from current room state, not stored, so it stays
+  accurate if a room changes some other way. See `awayAccessory.ts`.
 
 ## Conventions
 

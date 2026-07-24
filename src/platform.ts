@@ -8,11 +8,12 @@ import type {
 } from 'homebridge';
 
 import { DEFAULTS, PLATFORM_NAME, PLUGIN_NAME, type WundaPlatformConfig } from './settings.js';
-import { WundaApi, type WundaDevice, type WundaSnapshot } from './wundaApi.js';
+import { configuredRooms, WundaApi, type WundaDevice, type WundaSnapshot } from './wundaApi.js';
 import { WundaThermostatAccessory } from './thermostatAccessory.js';
 import { WundaHotWaterAccessory } from './waterHeaterAccessory.js';
+import { WundaAwayAccessory } from './awayAccessory.js';
 
-type AccessoryHandler = WundaThermostatAccessory | WundaHotWaterAccessory;
+type AccessoryHandler = WundaThermostatAccessory | WundaHotWaterAccessory | WundaAwayAccessory;
 
 export class WundaSmartPlatform implements DynamicPlatformPlugin {
   public readonly Service: typeof Service;
@@ -111,12 +112,9 @@ export class WundaSmartPlatform implements DynamicPlatformPlugin {
 
   /** Register newly discovered rooms, and remove any that have disappeared. */
   private syncAccessories(snapshot: WundaSnapshot): void {
-    const excluded = new Set((this.config.excludeRooms ?? []).map((name) => name.toLowerCase()));
     const seen = new Set<string>();
 
-    const rooms = [...snapshot.devices.values()].filter(
-      (device) => device.deviceType === 'ROOM' && device.name && !excluded.has(device.name.toLowerCase()),
-    );
+    const rooms = configuredRooms(snapshot, this.config.excludeRooms ?? []);
 
     for (const room of rooms) {
       seen.add(room.id);
@@ -135,6 +133,16 @@ export class WundaSmartPlatform implements DynamicPlatformPlugin {
     if (exposeHotWater && hub) {
       seen.add(hub.id);
       this.registerAccessory(hub, 'Hot Water', (accessory) => new WundaHotWaterAccessory(this, accessory, hub));
+    }
+
+    const exposeAway = this.config.exposeAway ?? DEFAULTS.exposeAway;
+    if (exposeAway && hub) {
+      // No single physical device backs "Away" - reuse the hub's numeric
+      // deviceId (so the refresh loop's snapshot lookup always resolves) but
+      // give it its own stable id so it gets its own accessory identity.
+      const awayDevice: WundaDevice = { ...hub, id: `${hub.id}.away` };
+      seen.add(awayDevice.id);
+      this.registerAccessory(awayDevice, 'Away', (accessory) => new WundaAwayAccessory(this, accessory, awayDevice));
     }
 
     // Drop accessories that are no longer present on the hub.
