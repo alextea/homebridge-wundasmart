@@ -31,11 +31,7 @@ network. No cloud account, no internet round-trip.
 
 ## Installation
 
-```bash
-npm install -g homebridge-wundasmart
-```
-
-Or install from source:
+Not published on npm - install from source:
 
 ```bash
 git clone <your-repo-url>
@@ -60,7 +56,9 @@ from the app's traffic:
 4. Wait a minute or two. The app does not always send traffic immediately.
 5. Find a request from your device to the hub's IP address.
 6. Copy the `Authorization: Basic ...` header value and base64-decode it. The
-   result is `username:password`.
+   result is `username:password`. The WundaSmart app sends all commands as
+   the `root` user, so the username should be `root` - you're really just
+   after the password.
 
 ## Configuration
 
@@ -195,6 +193,10 @@ This plugin reimplements that understanding in TypeScript for Homebridge.
 This uses an undocumented API and is not affiliated with or endorsed by
 WundaSmart. Firmware updates may break it. The hub speaks unencrypted HTTP —
 keep it on your LAN and never expose it to the internet.
+
+This was built for my own personal setup. I'll happily look at pull requests,
+but I can't commit to supporting feature requests or guarantee it works on
+hardware/firmware other than my own.
 
 ## License
 
