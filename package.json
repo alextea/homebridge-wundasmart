@@ -7,7 +7,7 @@
   "type": "commonjs",
   "main": "dist/index.js",
   "engines": {
-    "node": "^20.13.0 || ^22.0.0",
+    "node": "^20.13.0 || ^22.0.0 || ^24.0.0",
     "homebridge": "^1.8.0 || ^2.0.0-beta.0"
   },
   "scripts": {
@@ -29,13 +29,13 @@
   ],
   "dependencies": {},
   "devDependencies": {
-    "@types/jest": "^29.5.14",
+    "@types/jest": "^30.0.0",
     "@types/node": "^22.10.0",
     "homebridge": "^1.8.5",
-    "jest": "^29.7.0",
+    "jest": "^30.4.2",
     "nodemon": "^3.1.9",
     "rimraf": "^6.0.1",
-    "ts-jest": "^29.2.5",
+    "ts-jest": "^29.4.12",
     "ts-node": "^10.9.2",
     "typescript": "^5.7.2"
   },
@@ -44,5 +44,8 @@
     "config.schema.json",
     "README.md",
     "LICENSE"
-  ]
+  ],
+  "overrides": {
+    "brace-expansion": "^5.0.8"
+  }
 }
