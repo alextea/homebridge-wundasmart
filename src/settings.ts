@@ -25,7 +25,7 @@ export interface WundaPlatformConfig extends PlatformConfig {
   exposeHotWater?: boolean;
   /** How long a hot water "on" lasts, in minutes. */
   hotWaterBoostMinutes?: number;
-  /** Expose an "Away" switch that holds every configured room at its reduced preset indefinitely. */
+  /** Expose an "Away" switch that turns every configured room off indefinitely. */
   exposeAway?: boolean;
   /** Expose Comfort/Eco/Reduced switches, each holding every configured room at that preset until the next schedule change. */
   exposePresetSwitches?: boolean;

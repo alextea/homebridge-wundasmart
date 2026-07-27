@@ -181,20 +181,22 @@ epoch. Purpose unconfirmed, most likely a cache-buster. We mirror it.
   so `getTargetTemperature` clamps to `MIN_TEMP`.
 - Hot water is a Switch because HomeKit has no water-heater service.
 - Away, Comfort, Eco, and Reduced are also Switches, for the same reason (no
-  HomeKit vacation/preset concept). Each holds every configured room at one
-  preset temperature (`t_hi`/`t_norm`/`t_lo`) when on, and returns them all to
-  schedule when off - a plugin-level convenience built from already-verified
-  per-room commands (`setRoomTemperature`/`setRoomToProgram`), not the hub's
-  own native holiday mode (`holiday_en`), which remains unidentified. Away
-  uses an indefinite hold (`locktt=1`); Comfort/Eco/Reduced hold only until
-  the next schedule change (`locktt=0`) - see the `hold` field on
+  HomeKit vacation/preset concept). Comfort/Eco/Reduced each hold every
+  configured room at one preset temperature (`t_hi`/`t_norm`/`t_lo`) when on,
+  and return them all to schedule when off - a plugin-level convenience built
+  from already-verified per-room commands (`setRoomTemperature`/
+  `setRoomToProgram`), not the hub's own native holiday mode (`holiday_en`),
+  which remains unidentified. Away turns every configured room off entirely
+  (`presetField: 'off'`) rather than holding a preset, relying on the hub's
+  own antifreeze protection (`temp_no_frost`) instead - this reuses the exact
+  same command and `temp_pre` bit pattern as manually turning a room OFF via
+  HomeKit (`temp_pre=5`, confirmed live), so no new bit-decode uncertainty.
+  Away uses an indefinite hold (`locktt=1`); Comfort/Eco/Reduced hold only
+  until the next schedule change (`locktt=0`) - see the `hold` field on
   `PresetSwitchDefinition`. Each switch's `isOn()` is derived from current
   room state, not stored, so it stays accurate if a room changes some other
   way - and correctly flips other preset switches off when one is turned on.
-  Away and Reduced both target `t_lo`, so they can't be told apart from hub
-  state alone if both happen to read "on" at once; this is a known cosmetic
-  limitation, not a functional one (the hub's actual `locktt` is always set
-  correctly regardless). See `presetSwitchAccessory.ts`.
+  See `presetSwitchAccessory.ts`.
 
 ## Conventions
 

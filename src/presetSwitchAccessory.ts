@@ -7,32 +7,35 @@ import { configuredRooms, decodeTargetMode, toFloat, toInt, type WundaDevice, ty
 export interface PresetSwitchDefinition {
   /** HomeKit accessory display name, e.g. "Away", "Comfort". */
   name: string;
-  /** Which room field holds this preset's target temperature. */
-  presetField: 't_hi' | 't_norm' | 't_lo';
+  /**
+   * Which room field holds this preset's target temperature, or 'off' to
+   * turn the room off entirely - relying on the hub's own antifreeze
+   * protection (`temp_no_frost`) rather than holding a specific preset.
+   */
+  presetField: 't_hi' | 't_norm' | 't_lo' | 'off';
   /**
    * true -> indefinite hold (locktt=1): stays until a manual change.
    * false -> hold until the next scheduled set point change (locktt=0).
    */
   hold: boolean;
-  /** Fallback temperature if a room is somehow missing presetField. */
-  fallbackTemp: number;
+  /** Fallback temperature if a room is somehow missing presetField. Unused when presetField is 'off'. */
+  fallbackTemp?: number;
 }
 
 /**
  * A Switch that holds every configured room at one WundaSmart preset
- * temperature. HomeKit has no concept matching this, so a Switch is the
- * cleanest fit (same reasoning as Hot Water).
+ * temperature, or turns them off entirely. HomeKit has no concept matching
+ * this, so a Switch is the cleanest fit (same reasoning as Hot Water).
  *
- *   ON  -> hold every configured room at `presetField`'s current value
+ *   ON  -> hold every configured room at `presetField`'s current value, or
+ *          off (relying on hub antifreeze protection) if presetField is 'off'
  *   OFF -> return every configured room to its schedule
  *
  * Reported "on" state is derived, not stored: true only while every room is
- * both under an active override and at (approximately) this preset's value,
- * so it stays accurate if a room is changed some other way, and so turning
- * on one preset switch correctly flips any other preset switch targeting a
- * different temperature to "off" on the next poll. Two switches that target
- * the same field (e.g. Away and Reduced both use t_lo) cannot be told apart
- * by temperature alone - see CLAUDE.md.
+ * both under an active override and at (approximately) this preset's value
+ * (or actually off, for the 'off' case), so it stays accurate if a room is
+ * changed some other way, and so turning on one preset switch correctly
+ * flips any other preset switch to "off" on the next poll.
  */
 export class WundaPresetSwitchAccessory {
   private readonly service: Service;
@@ -89,12 +92,17 @@ export class WundaPresetSwitchAccessory {
     if (rooms.length === 0) {
       return false;
     }
+    const { presetField } = this.definition;
     return rooms.every((room) => {
-      if (decodeTargetMode(toInt(room.state.temp_pre)) !== 'HEAT') {
+      const mode = decodeTargetMode(toInt(room.state.temp_pre));
+      if (presetField === 'off') {
+        return mode === 'OFF';
+      }
+      if (mode !== 'HEAT') {
         return false;
       }
       const current = toFloat(room.state.temp);
-      const target = toFloat(room.state[this.definition.presetField]);
+      const target = toFloat(room.state[presetField]);
       return current !== undefined && target !== undefined && Math.abs(current - target) < 0.05;
     });
   }
@@ -105,10 +113,17 @@ export class WundaPresetSwitchAccessory {
 
     await runHubWrite(this.platform.api, this.platform.log, `Set ${name}`, async () => {
       if (value) {
-        this.platform.log.info(`[${name}] Holding ${rooms.length} room(s) at ${presetField} (${hold ? 'indefinite' : 'until next schedule change'})`);
-        for (const room of rooms) {
-          const target = toFloat(room.state[presetField]) ?? fallbackTemp;
-          await this.platform.client.setRoomTemperature(room.deviceId, target, hold);
+        if (presetField === 'off') {
+          this.platform.log.info(`[${name}] Turning ${rooms.length} room(s) off (relying on hub antifreeze protection)`);
+          for (const room of rooms) {
+            await this.platform.client.setRoomTemperature(room.deviceId, 0, hold);
+          }
+        } else {
+          this.platform.log.info(`[${name}] Holding ${rooms.length} room(s) at ${presetField} (${hold ? 'indefinite' : 'until next schedule change'})`);
+          for (const room of rooms) {
+            const target = toFloat(room.state[presetField]) ?? fallbackTemp ?? 21;
+            await this.platform.client.setRoomTemperature(room.deviceId, target, hold);
+          }
         }
       } else {
         this.platform.log.info(`[${name}] Returning ${rooms.length} room(s) to their schedule`);

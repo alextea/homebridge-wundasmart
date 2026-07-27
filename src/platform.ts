@@ -17,9 +17,10 @@ type AccessoryHandler = WundaThermostatAccessory | WundaHotWaterAccessory | Wund
 
 /**
  * "Away" and the three WundaSmart room presets, each exposed as a Switch
- * that holds every configured room at one preset temperature. idSuffix keeps
- * Away's existing accessory identity stable (it shipped before this list
- * existed); the others are new, so their id doesn't need to match anything.
+ * that holds every configured room at one preset temperature (or off, for
+ * Away). idSuffix keeps Away's existing accessory identity stable (it
+ * shipped before this list existed); the others are new, so their id
+ * doesn't need to match anything.
  */
 const PRESET_SWITCH_DEFINITIONS: Array<
   PresetSwitchDefinition & { idSuffix: string; enabled: (config: WundaPlatformConfig) => boolean }
@@ -27,9 +28,8 @@ const PRESET_SWITCH_DEFINITIONS: Array<
   {
     idSuffix: 'away',
     name: 'Away',
-    presetField: 't_lo',
+    presetField: 'off',
     hold: true,
-    fallbackTemp: 16,
     enabled: (config) => config.exposeAway ?? DEFAULTS.exposeAway,
   },
   {

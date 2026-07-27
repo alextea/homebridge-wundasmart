@@ -71,7 +71,7 @@
         "title": "Expose an Away switch",
         "type": "boolean",
         "default": true,
-        "description": "A switch that holds every configured room at its reduced preset indefinitely (until a manual change) when on, and returns them to their schedule when off. Handy for a HomeKit automation on \"last person leaves\" / \"first person arrives\"."
+        "description": "A switch that turns every configured room off indefinitely (until a manual change) when on, relying on the hub's own antifreeze protection, and returns them to their schedule when off. Handy for a HomeKit automation on \"last person leaves\" / \"first person arrives\"."
       },
       "exposePresetSwitches": {
         "title": "Expose Comfort/Eco/Reduced switches",

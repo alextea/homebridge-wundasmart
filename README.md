@@ -15,9 +15,10 @@ network. No cloud account, no internet round-trip.
 - Room temperature and humidity from the paired thermostat, with fallback to
   averaging TRV readings for rooms without one
 - Hot water exposed as a **Switch** with a configurable boost duration
-- An **Away** switch that holds every configured room at its reduced preset
-  indefinitely, and returns them to schedule when turned off - handy for a
-  HomeKit automation on "last person leaves" / "first person arrives"
+- An **Away** switch that turns every configured room off indefinitely
+  (relying on the hub's own antifreeze protection), and returns them to
+  schedule when turned off - handy for a HomeKit automation on "last person
+  leaves" / "first person arrives"
 - **Comfort**, **Eco**, and **Reduced** switches that hold every configured
   room at that WundaSmart preset until the next scheduled change
 - Battery level and low-battery warnings for battery-powered devices
@@ -25,7 +26,7 @@ network. No cloud account, no internet round-trip.
 
 ## Requirements
 
-- Node.js 20 or 22
+- Node.js 20, 22, or 24
 - Homebridge v1.8+ or v2
 - A WundaSmart Hub Switch reachable on your LAN
 
@@ -117,17 +118,14 @@ exposed as a Switch (like Hot Water):
 
 | Switch | Holds every room at | Clears |
 |---|---|---|
-| **Away** | Reduced preset (`t_lo`) | Only on a manual change (indefinite) |
+| **Away** | Off entirely (hub's own antifreeze protection takes over) | Only on a manual change (indefinite) |
 | **Comfort** | Comfort preset (`t_hi`) | Automatically, at the next scheduled change |
 | **Eco** | Eco preset (`t_norm`) | Automatically, at the next scheduled change |
 | **Reduced** | Reduced preset (`t_lo`) | Automatically, at the next scheduled change |
 
-Turning one on holds every configured room at that temperature; turning it
-off returns them all to their own schedule right away (it doesn't wait for
-the automatic clear). Since Away and Reduced target the same temperature,
-they can look the same from the hub's point of view if both happen to read
-"on" - a cosmetic quirk, not a functional one; the actual hold duration sent
-to the hub is always correct.
+Turning one on applies that to every configured room; turning it off returns
+them all to their own schedule right away (it doesn't wait for the automatic
+clear).
 
 Each switch's displayed state is derived from live hub state, not stored: it
 reads "on" only while every room actually matches, so it stays accurate if
@@ -174,7 +172,7 @@ and the conventions this codebase follows.
 - [x] Verify field names against a live HW v4 hub
 - [x] Unit tests for the parser with real captured fixtures
 - [x] Verify read/write commands end-to-end inside real Homebridge
-- [x] Away mode (plugin-level, via an indefinite reduced-preset hold)
+- [x] Away mode (plugin-level, via an indefinite off-hold + hub antifreeze protection)
 - [x] Comfort/Eco/Reduced preset switches (plugin-level, schedule-bounded holds)
 - [ ] Verify against a HW v2 hub
 - [ ] Decode the binary `getarch.cgi` history format
