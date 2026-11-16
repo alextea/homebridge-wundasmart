@@ -1,0 +1,5 @@
+# Keep LF everywhere, even when checked out from Windows over SMB
+* text=auto eol=lf
+
+# Hub fixtures contain raw \r record separators; never convert them
+test/fixtures/** -text
