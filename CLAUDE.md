@@ -60,7 +60,7 @@ that a configured room reports `enable` equal to its own device id, **not**
 
 ```
 Set target temp:     cmd=1&roomid=<id>&temp=<C>&locktt=<0|1>&time=0
-Resume schedule:     cmd=1&roomid=<id>&temp=-1.0&locktt=0&time=0&pre=0
+Resume schedule:     cmd=1&roomid=<id>&prog&locktt=0&time=0
 Turn room off:       cmd=1&roomid=<id>&temp=0.0&locktt=1&time=0
 Hot water boost:     cmd=3&hw_boost_time=<seconds>
 Hot water off:       cmd=3&hw_off_time=<seconds>
@@ -78,10 +78,23 @@ Hot water off:       cmd=3&hw_off_time=<seconds>
   (`0x10` alone), and the official app itself labelled it "will change at the
   next schedule change".
 
-**Resuming the schedule uses `temp=-1.0` with `pre=0`,** not a bare `prog`
-flag. Captured from the official app and confirmed: the room drops its
-override and reports the next scheduled set point. The `prog` flag appears in
-other implementations and may also work, but this is the verified form.
+**Resuming the schedule uses the bare `prog` flag.** Verified live
+(2026-11-18) from all three hold types: indefinite HEAT (`temp_pre=17`),
+indefinite OFF (`temp_pre=21`), and schedule-bounded (`temp_pre=16`). Each
+time `temp_pre` drops to `0` (or `0x20` alone if there's heating demand) and the
+room immediately takes its current scheduled set point.
+
+**Never use `temp=-1.0&pre=0` to resume.** It was previously documented here
+as verified, but that was only ever checked while the schedule's current slot
+was itself "off", where the two look identical. From any hold it actually
+leaves the room OFF (`temp=0`, `temp_pre=20` = 0x04|0x10) under a
+schedule-bounded hold that skips any following "off" slots. So the room stays
+cold until the next *non-zero* schedule change, often the next morning. This
+broke the Away switch, every preset switch's OFF, and thermostat AUTO.
+
+Holding a room at exactly its current scheduled temperature with `locktt=0`
+also clears the override entirely (`temp_pre=0`). The hub doesn't keep a
+"hold" that matches the schedule.
 
 `cmd.cgi` replies with a JSON room summary reflecting post-command state,
 which can be used instead of an immediate re-poll:

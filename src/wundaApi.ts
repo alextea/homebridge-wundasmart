@@ -354,12 +354,17 @@ export class WundaApi {
   /**
    * Cancel any manual override and hand control back to the room's schedule.
    *
-   * The official app sends `temp=-1.0` with `pre=0` rather than the bare
-   * `prog` flag. Confirmed against a live hub: the room drops its override
-   * and reports the next scheduled set point.
+   * Uses the bare `prog` flag. Confirmed against a live hub (HW v4, fw
+   * 1.1.2.0) from an indefinite HEAT hold, an indefinite OFF hold and a
+   * schedule-bounded hold: each time the room clears `temp_pre` bits
+   * 0x01/0x10 and immediately takes its current scheduled set point.
+   *
+   * Do NOT use `temp=-1.0&pre=0` for this: from any hold it leaves the room
+   * OFF under a schedule-bounded hold (`temp_pre` 0x14, set point 0) until
+   * the next schedule change, which may be the following morning.
    */
   async setRoomToProgram(roomId: number): Promise<CommandResponse> {
-    return this.sendCommand({ cmd: 1, roomid: roomId, temp: '-1.0', locktt: 0, time: 0, pre: 0 });
+    return this.sendCommand({ cmd: 1, roomid: roomId, prog: null, locktt: 0, time: 0 });
   }
 
   /** Turn a room off by holding a set point of zero. */
