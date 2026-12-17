@@ -31,6 +31,8 @@ export class WundaThermostatAccessory {
 
   private device: WundaDevice;
   private snapshot: WundaSnapshot | undefined;
+  /** When HomeKit last wrote TargetTemperature, to stop a paired HEAT write clobbering it. */
+  private lastTemperatureWriteAt = 0;
 
   constructor(
     private readonly platform: WundaSmartPlatform,
@@ -195,9 +197,10 @@ export class WundaThermostatAccessory {
   private async setTargetTemperature(value: CharacteristicValue): Promise<void> {
     const temperature = Number(value);
     const name = this.accessory.displayName;
+    this.lastTemperatureWriteAt = Date.now();
     await runHubWrite(this.platform.api, this.platform.log, `[${name}] Set target temperature`, async () => {
       this.platform.log.info(`[${name}] Setting target temperature to ${temperature}C`);
-      await this.platform.client.setRoomTemperature(this.deviceId, temperature);
+      this.platform.applyCommandResponse(await this.platform.client.setRoomTemperature(this.deviceId, temperature));
     });
     await this.platform.refresh();
   }
@@ -210,16 +213,31 @@ export class WundaThermostatAccessory {
       case Characteristic.TargetHeatingCoolingState.OFF:
         await runHubWrite(this.platform.api, this.platform.log, `[${name}] Turn off`, async () => {
           this.platform.log.info(`[${name}] Turning off`);
-          await this.platform.client.setRoomOff(this.deviceId);
+          this.platform.applyCommandResponse(await this.platform.client.setRoomOff(this.deviceId));
         });
         break;
 
       case Characteristic.TargetHeatingCoolingState.HEAT: {
+        // Already holding: re-selecting HEAT must not replace a temperature
+        // the user picked with the comfort preset.
+        if (decodeTargetMode(toInt(this.state.temp_pre)) === 'HEAT') {
+          this.platform.log.debug(`[${name}] Already in HEAT; keeping the current set point`);
+          return;
+        }
+        // The Home app often sends HEAT together with a TargetTemperature
+        // (e.g. dragging the dial on a room that isn't in HEAT). The two
+        // handlers race, and holding comfort here could overwrite the
+        // temperature the user chose. Give a paired write a moment to land.
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        if (Date.now() - this.lastTemperatureWriteAt < 1500) {
+          this.platform.log.debug(`[${name}] HEAT arrived with a target temperature; using that instead of comfort`);
+          return;
+        }
         // "Heat" means hold the room's comfort preset.
         const comfort = toFloat(this.state.t_hi) ?? 21;
         await runHubWrite(this.platform.api, this.platform.log, `[${name}] Hold comfort temperature`, async () => {
           this.platform.log.info(`[${name}] Holding comfort temperature ${comfort}C`);
-          await this.platform.client.setRoomTemperature(this.deviceId, comfort);
+          this.platform.applyCommandResponse(await this.platform.client.setRoomTemperature(this.deviceId, comfort));
         });
         break;
       }
@@ -227,7 +245,7 @@ export class WundaThermostatAccessory {
       case Characteristic.TargetHeatingCoolingState.AUTO:
         await runHubWrite(this.platform.api, this.platform.log, `[${name}] Return to schedule`, async () => {
           this.platform.log.info(`[${name}] Returning to schedule`);
-          await this.platform.client.setRoomToProgram(this.deviceId);
+          this.platform.applyCommandResponse(await this.platform.client.setRoomToProgram(this.deviceId));
         });
         break;
 

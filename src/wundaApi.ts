@@ -482,6 +482,50 @@ export function decodeTargetMode(tempPre: number): ThermostatMode {
   return (tempPre & TEMP_PRE.SETPOINT_OFF) !== 0 ? 'OFF' : 'HEAT';
 }
 
+export type RoomPreset = 't_hi' | 't_norm' | 't_lo' | 'off';
+
+/**
+ * Whether a room is currently at the given preset, for the preset switches.
+ *
+ * 'off' requires an explicit OFF override (what Away sends), so a schedule
+ * that merely happens to be in an "off" slot doesn't read as Away.
+ *
+ * For a temperature preset, the room counts as soon as its set point equals
+ * the preset value and it isn't held off, *whether or not an override is
+ * active*. This matters because holding a room at exactly its current
+ * scheduled temperature with locktt=0 makes the hub drop the override
+ * (temp_pre falls back to AUTO). Requiring HEAT here made the Comfort switch
+ * bounce straight back off whenever the schedule was already at comfort.
+ */
+export function roomIsAtPreset(state: Record<string, string>, preset: RoomPreset): boolean {
+  const mode = decodeTargetMode(toInt(state.temp_pre));
+  if (preset === 'off') {
+    return mode === 'OFF';
+  }
+  if (mode === 'OFF') {
+    return false;
+  }
+  const current = toFloat(state.temp);
+  const target = toFloat(state[preset]);
+  return current !== undefined && target !== undefined && target > 0 && Math.abs(current - target) < 0.05;
+}
+
+/**
+ * The room state fields a cmd.cgi reply tells us, in syncvalues.cgi terms:
+ * `sp` -> `temp` (set point), `tp` -> `temp_pre`. Missing fields are omitted
+ * so they never overwrite polled state.
+ */
+export function roomStateFromSummary(summary: CommandRoomSummary): Record<string, string> {
+  const fields: Record<string, string> = {};
+  if (typeof summary.sp === 'number' && Number.isFinite(summary.sp)) {
+    fields.temp = summary.sp.toFixed(2);
+  }
+  if (typeof summary.tp === 'number' && Number.isFinite(summary.tp)) {
+    fields.temp_pre = String(summary.tp);
+  }
+  return fields;
+}
+
 /** Whether the room is actively delivering heat right now, per the `heat` bitmask. */
 export function decodeCurrentlyHeating(heat: number): boolean {
   return (heat & HEAT.DELIVERING) !== 0;

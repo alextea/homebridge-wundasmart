@@ -209,7 +209,11 @@ epoch. Purpose unconfirmed, most likely a cache-buster. We mirror it.
   `PresetSwitchDefinition`. Each switch's `isOn()` is derived from current
   room state, not stored, so it stays accurate if a room changes some other
   way - and correctly flips other preset switches off when one is turned on.
-  See `presetSwitchAccessory.ts`.
+  For Comfort/Eco/Reduced it must **not** require an override to be active:
+  a `locktt=0` hold at the currently scheduled temperature is dropped by the
+  hub (`temp_pre` back to AUTO), which made Comfort bounce straight back off
+  whenever the schedule was already at comfort. See `roomIsAtPreset` in
+  `wundaApi.ts` and `presetSwitchAccessory.ts`.
 
 ## Conventions
 
@@ -218,8 +222,19 @@ epoch. Purpose unconfirmed, most likely a cache-buster. We mirror it.
   trust a field to exist.
 - Log at `info` for user actions, `debug` for polling detail, `warn` for
   recoverable failures. Never log the password.
-- Writes should call `platform.refresh()` afterwards so HomeKit reflects
-  actual hub state rather than the optimistic value.
+- Writes should pass the cmd.cgi reply to `platform.applyCommandResponse()`
+  and then call `platform.refresh()`, so HomeKit reflects actual hub state
+  rather than the optimistic value. The reply's room state outranks a
+  disagreeing poll for up to 60 s (dropped as soon as a poll agrees), so a
+  re-poll that hasn't caught up can't snap the thermostat dial back to its
+  old set point. **Confirmed live (2026-12-17): `syncvalues.cgi` lags
+  `cmd.cgi`.** Setting Downstairs to 11.5 C, the cmd reply said
+  `sp=11.5, tp=17` immediately, but syncvalues still read `temp=19.00,
+  temp_pre=0` and only updated ~19 s later. A debug line ("hub not yet
+  reporting the last command's result") is logged whenever this happens.
+- The Home app may send HEAT and a TargetTemperature together. HEAT must not
+  replace a user-chosen temperature with `t_hi`: it is a no-op when already
+  in HEAT, and defers to a temperature write arriving alongside it.
 
 ## Commands
 

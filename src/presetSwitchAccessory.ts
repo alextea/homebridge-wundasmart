@@ -2,7 +2,7 @@ import type { CharacteristicValue, PlatformAccessory, Service } from 'homebridge
 
 import { runHubWrite } from './hapErrors.js';
 import type { WundaSmartPlatform } from './platform.js';
-import { configuredRooms, decodeTargetMode, toFloat, toInt, type WundaDevice, type WundaSnapshot } from './wundaApi.js';
+import { configuredRooms, roomIsAtPreset, TEMP_PRE, toFloat, type RoomPreset, type WundaDevice, type WundaSnapshot } from './wundaApi.js';
 
 export interface PresetSwitchDefinition {
   /** HomeKit accessory display name, e.g. "Away", "Comfort". */
@@ -12,7 +12,7 @@ export interface PresetSwitchDefinition {
    * turn the room off entirely - relying on the hub's own antifreeze
    * protection (`temp_no_frost`) rather than holding a specific preset.
    */
-  presetField: 't_hi' | 't_norm' | 't_lo' | 'off';
+  presetField: RoomPreset;
   /**
    * true -> indefinite hold (locktt=1): stays until a manual change.
    * false -> hold until the next scheduled set point change (locktt=0).
@@ -31,11 +31,13 @@ export interface PresetSwitchDefinition {
  *          off (relying on hub antifreeze protection) if presetField is 'off'
  *   OFF -> return every configured room to its schedule
  *
- * Reported "on" state is derived, not stored: true only while every room is
- * both under an active override and at (approximately) this preset's value
- * (or actually off, for the 'off' case), so it stays accurate if a room is
- * changed some other way, and so turning on one preset switch correctly
- * flips any other preset switch to "off" on the next poll.
+ * Reported "on" state is derived, not stored: true only while every room's
+ * set point is (approximately) this preset's value, or held off for the
+ * 'off' case - see roomIsAtPreset. It deliberately doesn't require an
+ * override to be active: the hub drops a locktt=0 hold that matches the
+ * current schedule, so a room the schedule already has at comfort is still
+ * "at Comfort". It stays accurate if a room is changed some other way, and
+ * turning on one preset switch flips the others off on the next poll.
  */
 export class WundaPresetSwitchAccessory {
   private readonly service: Service;
@@ -92,19 +94,7 @@ export class WundaPresetSwitchAccessory {
     if (rooms.length === 0) {
       return false;
     }
-    const { presetField } = this.definition;
-    return rooms.every((room) => {
-      const mode = decodeTargetMode(toInt(room.state.temp_pre));
-      if (presetField === 'off') {
-        return mode === 'OFF';
-      }
-      if (mode !== 'HEAT') {
-        return false;
-      }
-      const current = toFloat(room.state.temp);
-      const target = toFloat(room.state[presetField]);
-      return current !== undefined && target !== undefined && Math.abs(current - target) < 0.05;
-    });
+    return rooms.every((room) => roomIsAtPreset(room.state, this.definition.presetField));
   }
 
   private async setOn(value: CharacteristicValue): Promise<void> {
@@ -116,19 +106,24 @@ export class WundaPresetSwitchAccessory {
         if (presetField === 'off') {
           this.platform.log.info(`[${name}] Turning ${rooms.length} room(s) off (relying on hub antifreeze protection)`);
           for (const room of rooms) {
-            await this.platform.client.setRoomTemperature(room.deviceId, 0, hold);
+            this.platform.applyCommandResponse(await this.platform.client.setRoomTemperature(room.deviceId, 0, hold));
           }
         } else {
           this.platform.log.info(`[${name}] Holding ${rooms.length} room(s) at ${presetField} (${hold ? 'indefinite' : 'until next schedule change'})`);
           for (const room of rooms) {
             const target = toFloat(room.state[presetField]) ?? fallbackTemp ?? 21;
-            await this.platform.client.setRoomTemperature(room.deviceId, target, hold);
+            const response = await this.platform.client.setRoomTemperature(room.deviceId, target, hold);
+            this.platform.applyCommandResponse(response);
+            const summary = response.rooms?.find((r) => r.i === room.deviceId);
+            if (summary?.tp !== undefined && !hold && (summary.tp & (TEMP_PRE.OVERRIDE_UNTIL_NEXT | TEMP_PRE.MANUAL_OVERRIDE)) === 0) {
+              this.platform.log.info(`[${name}] ${room.name}: schedule is already at ${target}°C, so the hub keeps it on schedule (no hold needed)`);
+            }
           }
         }
       } else {
         this.platform.log.info(`[${name}] Returning ${rooms.length} room(s) to their schedule`);
         for (const room of rooms) {
-          await this.platform.client.setRoomToProgram(room.deviceId);
+          this.platform.applyCommandResponse(await this.platform.client.setRoomToProgram(room.deviceId));
         }
       }
     });

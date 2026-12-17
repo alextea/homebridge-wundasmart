@@ -8,12 +8,27 @@ import type {
 } from 'homebridge';
 
 import { DEFAULTS, PLATFORM_NAME, PLUGIN_NAME, type WundaPlatformConfig } from './settings.js';
-import { configuredRooms, WundaApi, type WundaDevice, type WundaSnapshot } from './wundaApi.js';
+import {
+  configuredRooms,
+  roomStateFromSummary,
+  WundaApi,
+  type CommandResponse,
+  type WundaDevice,
+  type WundaSnapshot,
+} from './wundaApi.js';
 import { WundaThermostatAccessory } from './thermostatAccessory.js';
 import { WundaHotWaterAccessory } from './waterHeaterAccessory.js';
 import { WundaPresetSwitchAccessory, type PresetSwitchDefinition } from './presetSwitchAccessory.js';
 
 type AccessoryHandler = WundaThermostatAccessory | WundaHotWaterAccessory | WundaPresetSwitchAccessory;
+
+/**
+ * How long a cmd.cgi reply's room state outranks a poll that disagrees with
+ * it. Without this, the re-poll straight after a write could push the hub's
+ * not-yet-updated set point back to HomeKit and snap the dial back to its
+ * old value until the next regular poll.
+ */
+const WRITE_GRACE_MS = 60_000;
 
 /**
  * "Away" and the three WundaSmart room presets, each exposed as a Switch
@@ -70,6 +85,7 @@ export class WundaSmartPlatform implements DynamicPlatformPlugin {
   private api_: WundaApi | undefined;
   private pollTimer: NodeJS.Timeout | undefined;
   private snapshot: WundaSnapshot | undefined;
+  private readonly pendingRoomState = new Map<number, { fields: Record<string, string>; until: number }>();
 
   constructor(
     public readonly log: Logging,
@@ -143,12 +159,62 @@ export class WundaSmartPlatform implements DynamicPlatformPlugin {
       return;
     }
 
+    this.overlayPendingRoomState(this.snapshot);
     this.syncAccessories(this.snapshot);
+    this.pushState(this.snapshot);
+  }
 
+  /**
+   * Apply the post-command room state a cmd.cgi reply carries (CLAUDE.md:
+   * it reflects post-command state) and push it to HomeKit right away.
+   */
+  public applyCommandResponse(response: CommandResponse): void {
+    const until = Date.now() + WRITE_GRACE_MS;
+    for (const summary of response.rooms ?? []) {
+      const fields = roomStateFromSummary(summary);
+      if (Object.keys(fields).length > 0) {
+        this.pendingRoomState.set(summary.i, { fields, until });
+      }
+    }
+    if (this.snapshot) {
+      this.overlayPendingRoomState(this.snapshot);
+      this.pushState(this.snapshot);
+    }
+  }
+
+  /**
+   * Keep recent command results on top of polled state until the hub's
+   * syncvalues.cgi catches up with them (or the grace period runs out).
+   */
+  private overlayPendingRoomState(snapshot: WundaSnapshot): void {
+    const now = Date.now();
+    for (const [roomId, pending] of this.pendingRoomState) {
+      const device = snapshot.devices.get(roomId);
+      if (!device || now > pending.until) {
+        this.pendingRoomState.delete(roomId);
+        continue;
+      }
+      const lagging = Object.entries(pending.fields).filter(
+        ([key, value]) => parseFloat(device.state[key] ?? '') !== parseFloat(value),
+      );
+      if (lagging.length === 0) {
+        this.pendingRoomState.delete(roomId);
+        continue;
+      }
+      this.log.debug(
+        `Room ${roomId}: hub not yet reporting the last command's result (${lagging
+          .map(([key, value]) => `${key} polled=${device.state[key] ?? '-'} expected=${value}`)
+          .join(', ')}); keeping the command's values`,
+      );
+      Object.assign(device.state, pending.fields);
+    }
+  }
+
+  private pushState(snapshot: WundaSnapshot): void {
     for (const handler of this.handlers.values()) {
-      const device = this.snapshot.devices.get(handler.deviceId);
+      const device = snapshot.devices.get(handler.deviceId);
       if (device) {
-        handler.update(device, this.snapshot);
+        handler.update(device, snapshot);
       }
     }
   }

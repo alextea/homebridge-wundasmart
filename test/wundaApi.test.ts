@@ -5,6 +5,8 @@ import {
   decodeCurrentlyHeating,
   decodeTargetMode,
   parseSyncValues,
+  roomIsAtPreset,
+  roomStateFromSummary,
   sensorIdFromRoomId,
 } from '../src/wundaApi';
 
@@ -229,5 +231,50 @@ describe('configuredRooms', () => {
 
   it('excludes nothing when the list is empty', () => {
     expect(configuredRooms(snapshot, []).length).toBe(3);
+  });
+});
+
+describe('roomIsAtPreset', () => {
+  const presets = { t_lo: '17.00', t_norm: '19.00', t_hi: '21.00' };
+
+  it('counts a room following a schedule already at comfort as at Comfort', () => {
+    // Regression test: a locktt=0 hold at the current scheduled temperature
+    // is dropped by the hub (temp_pre -> 0), so requiring HEAT here made the
+    // Comfort switch bounce straight back off.
+    expect(roomIsAtPreset({ ...presets, temp: '21.00', temp_pre: '0' }, 't_hi')).toBe(true);
+    expect(roomIsAtPreset({ ...presets, temp: '21.00', temp_pre: '32' }, 't_hi')).toBe(true);
+  });
+
+  it('counts a schedule-bounded hold at the preset (temp_pre=16)', () => {
+    expect(roomIsAtPreset({ ...presets, temp: '19.00', temp_pre: '16' }, 't_norm')).toBe(true);
+  });
+
+  it('rejects a room at a different set point', () => {
+    expect(roomIsAtPreset({ ...presets, temp: '19.00', temp_pre: '16' }, 't_hi')).toBe(false);
+  });
+
+  it('rejects a room held off for a temperature preset', () => {
+    expect(roomIsAtPreset({ ...presets, temp: '0.00', temp_pre: '5' }, 't_lo')).toBe(false);
+  });
+
+  it('only counts an explicit OFF hold for the off preset, not an off schedule slot', () => {
+    expect(roomIsAtPreset({ ...presets, temp: '0.00', temp_pre: '5' }, 'off')).toBe(true);
+    expect(roomIsAtPreset({ ...presets, temp: '0.00', temp_pre: '4' }, 'off')).toBe(false);
+  });
+
+  it('fails soft when fields are missing', () => {
+    expect(roomIsAtPreset({ temp_pre: '16' }, 't_hi')).toBe(false);
+  });
+});
+
+describe('roomStateFromSummary', () => {
+  it('maps a cmd.cgi room summary onto syncvalues field names', () => {
+    // Shape taken from a live cmd.cgi reply (see CLAUDE.md).
+    expect(roomStateFromSummary({ i: 121, n: 'Kitchen', t: 25.6, h: 49.9, sp: 19.0, tp: 17, off: 0, nsp: -1.0, nt: 0, err: 0 }))
+      .toEqual({ temp: '19.00', temp_pre: '17' });
+  });
+
+  it('omits fields the reply does not carry, so polled state is kept', () => {
+    expect(roomStateFromSummary({ i: 121 })).toEqual({});
   });
 });
