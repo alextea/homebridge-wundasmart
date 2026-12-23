@@ -142,9 +142,13 @@ set before a holiday starts and after it ends, so it doesn't mean one is running
 
 - About 14 s after the start time, hub `mode_state` goes `1` -> `3` and every
   room's `temp_pre` goes to `16`. Both revert about 13 s after the stop time.
-- Rooms keep reporting their old set point (`temp`), but the app says heating is
-  off apart from antifreeze (`temp_no_frost`). The plugin therefore shows them
-  as held off: see `isHolidayActive` and `showHolidayRoomsAsOff`.
+- Rooms keep reporting their old set point (`temp`), but heating is off apart
+  from antifreeze (`temp_no_frost`, per the app). Confirmed live: a room calling
+  for heat (`heat=7`, 20.84 C against a 21 C set point) went to `heat=4` within
+  10 s of the holiday starting, with its temperature reading unchanged.
+- Ending a running holiday early (all three registers to `0`, then `prog` to each
+  room) puts rooms back on schedule within a second or so.
+- The plugin shows holiday rooms as held off: see `isHolidayActive` and `showHolidayRoomsAsOff`.
 - Turning Away off ends a *running* holiday only. It must not cancel one booked
   for later, as arrival automations turn Away off routinely.
 
