@@ -497,8 +497,11 @@ export function decodeTargetMode(tempPre: number): ThermostatMode {
   return (tempPre & TEMP_PRE.SETPOINT_OFF) !== 0 ? 'OFF' : 'HEAT';
 }
 
-/** Hub `mode_state` while a holiday is running. It is 1 in normal operation. */
-const MODE_STATE_HOLIDAY = 3;
+/**
+ * Hub `mode_state` while a holiday is running: 3 with hot water inactive
+ * (`holiday_en` 2), 4 with it active (`holiday_en` 1). Normal operation is 1.
+ */
+const HOLIDAY_MODE_STATES = [3, 4];
 
 /**
  * Whether the hub's own holiday mode is running right now. `holiday_en` alone
@@ -506,7 +509,7 @@ const MODE_STATE_HOLIDAY = 3;
  */
 export function isHolidayActive(snapshot: WundaSnapshot): boolean {
   const hub = snapshot.devices.get(0)?.state;
-  return toInt(hub?.holiday_en) !== 0 && toInt(hub?.mode_state) === MODE_STATE_HOLIDAY;
+  return toInt(hub?.holiday_en) !== 0 && HOLIDAY_MODE_STATES.includes(toInt(hub?.mode_state));
 }
 
 /**

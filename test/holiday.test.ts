@@ -18,7 +18,7 @@ describe('isHolidayActive', () => {
   it.each([
     ['normal operation', NORMAL, false],
     ['a running holiday', HOLIDAY, true],
-    ['a holiday with hot water active', body({ en: 1, mode: 3 }, 16), true],
+    ['a holiday with hot water active (mode_state 4) - confirmed live', body({ en: 1, mode: 4 }, 16), true],
     ['a holiday booked for later, or already over', BOOKED, false],
     ['just after a holiday is cancelled', body({ en: 0, mode: 3 }, 16), false],
   ])('%s', (_label, text, expected) => {
@@ -100,6 +100,13 @@ describe('holiday mode in HomeKit', () => {
     expect(modes()).toEqual(['OFF', 'OFF']);
     expect(makeSwitch('Away', 'off').isOn()).toBe(true);
     expect(makeSwitch('Eco', 't_norm').isOn()).toBe(false);
+  });
+
+  it('does the same for a holiday with hot water active', async () => {
+    const { platform, modes, makeSwitch } = setup(body({ en: 1, mode: 4 }, 16));
+    await platform.refresh();
+    expect(modes()).toEqual(['OFF', 'OFF']);
+    expect(makeSwitch('Away', 'off').isOn()).toBe(true);
   });
 
   it('goes back to normal when the holiday ends by itself', async () => {
