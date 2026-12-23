@@ -13,10 +13,10 @@
   "scripts": {
     "build": "rimraf ./dist && tsc",
     "watch": "npm run build && nodemon",
-    "lint": "eslint src/**/*.ts",
+    "lint": "eslint src",
     "test": "jest",
     "probe": "ts-node --transpile-only scripts/probe.ts",
-    "prepublishOnly": "npm run lint && npm run build"
+    "prepublishOnly": "npm run lint && npm test && npm run build"
   },
   "keywords": [
     "homebridge-plugin",
@@ -27,17 +27,19 @@
     "underfloor-heating",
     "homekit"
   ],
-  "dependencies": {},
   "devDependencies": {
+    "@eslint/js": "^9.39.5",
     "@types/jest": "^30.0.0",
     "@types/node": "^22.10.0",
+    "eslint": "^9.39.5",
     "homebridge": "^1.8.5",
     "jest": "^30.4.2",
     "nodemon": "^3.1.9",
     "rimraf": "^6.0.1",
     "ts-jest": "^29.4.12",
     "ts-node": "^10.9.2",
-    "typescript": "^5.7.2"
+    "typescript": "^5.7.2",
+    "typescript-eslint": "^8.77.0"
   },
   "files": [
     "dist",
@@ -47,5 +49,13 @@
   ],
   "overrides": {
     "brace-expansion": "^5.0.8"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/alextea/homebridge-wundasmart.git"
+  },
+  "homepage": "https://github.com/alextea/homebridge-wundasmart#readme",
+  "bugs": {
+    "url": "https://github.com/alextea/homebridge-wundasmart/issues"
   }
 }

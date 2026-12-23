@@ -32,10 +32,17 @@ network. No cloud account, no internet round-trip.
 
 ## Installation
 
-Not published on npm - install from source:
+Search for "WundaSmart" on the Plugins page of the Homebridge UI, or install
+from the command line:
 
 ```bash
-git clone <your-repo-url>
+npm install -g homebridge-wundasmart
+```
+
+To install from source instead:
+
+```bash
+git clone https://github.com/alextea/homebridge-wundasmart.git
 cd homebridge-wundasmart
 npm install
 npm run build
