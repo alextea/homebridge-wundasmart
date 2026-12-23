@@ -17,6 +17,7 @@ src/
   wundaApi.ts              HTTP client + syncvalues parser (no Homebridge deps)
   platform.ts              Polling loop, accessory discovery/lifecycle
   thermostatAccessory.ts   One HomeKit Thermostat per WundaSmart room
+  presetTemperatures.ts    Decides which configured preset temps to write (pure)
   waterHeaterAccessory.ts  Hot water as a HomeKit Switch
 ```
 
@@ -107,6 +108,20 @@ which can be used instead of an immediate re-poll:
 `i` id, `n` name, `t` temp, `h` humidity, `sp` set point, `tp` temp_pre,
 `off` off flag, `nsp` next set point (-1 = none), `nt` next change epoch,
 `err` error code.
+
+### Preset temperatures
+
+```
+/setregister.cgi?<roomId>@<t_lo|t_norm|t_hi>=<C>
+```
+
+Confirmed live (2026-12-23, `t_lo` on one room): replies `status="ok"`, and
+unlike `cmd.cgi` writes, `syncvalues.cgi` shows the new value straight away.
+The room's set point and `temp_pre` didn't change (it wasn't at that preset).
+
+`presetTemperatures` in the config is written only when a value differs from
+the one last applied (kept in the room accessory's `context.appliedPresets`),
+so it never fights changes made in the WundaSmart app. Keep it that way.
 
 ### Important state fields
 

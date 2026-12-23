@@ -10,6 +10,15 @@ export const PLUGIN_NAME = 'homebridge-wundasmart';
  */
 export const PLATFORM_NAME = 'WundaSmart';
 
+/** Preset temperatures to write to one room, in degrees C. Unset presets are left alone. */
+export interface RoomPresetTemperatures {
+  /** Room name, as shown in the WundaSmart app. */
+  room?: string;
+  comfort?: number;
+  eco?: number;
+  reduced?: number;
+}
+
 export interface WundaPlatformConfig extends PlatformConfig {
   /** IP address or hostname of the WundaSmart Hub Switch. */
   host?: string;
@@ -33,6 +42,8 @@ export interface WundaPlatformConfig extends PlatformConfig {
   exposeBatteries?: boolean;
   /** Rooms to skip, by name. */
   excludeRooms?: string[];
+  /** Preset temperatures to write to the hub, per room, whenever they change here. */
+  presetTemperatures?: RoomPresetTemperatures[];
 }
 
 export const DEFAULTS = {

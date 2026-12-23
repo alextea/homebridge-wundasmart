@@ -86,6 +86,43 @@
           "type": "string",
           "title": "Room name"
         }
+      },
+      "presetTemperatures": {
+        "title": "Preset temperatures",
+        "type": "array",
+        "description": "Optional. Change a room's Comfort, Eco and Reduced temperatures on the hub. Each value is written once, when you change it here, so later changes in the WundaSmart app are kept. Leave a preset blank to leave it alone.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "room": {
+              "title": "Room name",
+              "type": "string",
+              "required": true,
+              "description": "As shown in the WundaSmart app."
+            },
+            "comfort": {
+              "title": "Comfort (°C)",
+              "type": "number",
+              "minimum": 5,
+              "maximum": 32,
+              "multipleOf": 0.5
+            },
+            "eco": {
+              "title": "Eco (°C)",
+              "type": "number",
+              "minimum": 5,
+              "maximum": 32,
+              "multipleOf": 0.5
+            },
+            "reduced": {
+              "title": "Reduced (°C)",
+              "type": "number",
+              "minimum": 5,
+              "maximum": 32,
+              "multipleOf": 0.5
+            }
+          }
+        }
       }
     }
   }

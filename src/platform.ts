@@ -17,6 +17,7 @@ import {
   type WundaSnapshot,
 } from './wundaApi.js';
 import { WundaThermostatAccessory } from './thermostatAccessory.js';
+import { planPresetWrites, type AppliedPresets } from './presetTemperatures.js';
 import { WundaHotWaterAccessory } from './waterHeaterAccessory.js';
 import { WundaPresetSwitchAccessory, type PresetSwitchDefinition } from './presetSwitchAccessory.js';
 
@@ -29,6 +30,9 @@ type AccessoryHandler = WundaThermostatAccessory | WundaHotWaterAccessory | Wund
  * old value until the next regular poll.
  */
 const WRITE_GRACE_MS = 60_000;
+
+/** Polls on which to try writing preset temperatures before giving up until the next restart. */
+const PRESET_WRITE_ATTEMPTS = 3;
 
 /**
  * "Away" and the three WundaSmart room presets, each exposed as a Switch
@@ -85,6 +89,7 @@ export class WundaSmartPlatform implements DynamicPlatformPlugin {
   private api_: WundaApi | undefined;
   private pollTimer: NodeJS.Timeout | undefined;
   private snapshot: WundaSnapshot | undefined;
+  private presetAttemptsLeft = PRESET_WRITE_ATTEMPTS;
   private readonly pendingRoomState = new Map<number, { fields: Record<string, string>; until: number }>();
 
   constructor(
@@ -162,6 +167,78 @@ export class WundaSmartPlatform implements DynamicPlatformPlugin {
     this.overlayPendingRoomState(this.snapshot);
     this.syncAccessories(this.snapshot);
     this.pushState(this.snapshot);
+    await this.applyPresetTemperatures(this.snapshot);
+  }
+
+  /**
+   * Write configured preset temperatures that have changed since they were
+   * last applied. Config only changes on restart, so this runs on the first
+   * successful poll, and again on later polls only if a write failed.
+   *
+   * The applied values live in each room accessory's context, which
+   * Homebridge saves to disk.
+   */
+  private async applyPresetTemperatures(snapshot: WundaSnapshot): Promise<void> {
+    const entries = this.config.presetTemperatures ?? [];
+    if (this.presetAttemptsLeft <= 0) {
+      return;
+    }
+    const attemptsLeft = this.presetAttemptsLeft - 1;
+    // Cleared before the first await so an overlapping refresh can't write too.
+    this.presetAttemptsLeft = 0;
+    let failed = false;
+
+    const rooms = configuredRooms(snapshot, this.config.excludeRooms ?? []);
+    const normalise = (name: string | undefined): string => (name ?? '').trim().toLowerCase();
+
+    for (const entry of entries) {
+      if (!rooms.some((room) => normalise(room.name) === normalise(entry.room))) {
+        this.log.warn(`Preset temperatures: no room called "${entry.room ?? ''}" (or it is excluded); ignoring`);
+      }
+    }
+
+    for (const room of rooms) {
+      const accessory = this.cachedAccessories.find((a) => a.context.deviceUniqueId === room.id);
+      if (!accessory) {
+        continue;
+      }
+      const entry = entries.find((e) => normalise(e.room) === normalise(room.name));
+      if (!entry) {
+        // Forget old values, so adding the room back applies them again.
+        if (accessory.context.appliedPresets) {
+          delete accessory.context.appliedPresets;
+          this.api.updatePlatformAccessories([accessory]);
+        }
+        continue;
+      }
+
+      const previous = (accessory.context.appliedPresets ?? {}) as AppliedPresets;
+      const plan = planPresetWrites(entry, room.state, previous);
+      if (plan.problem) {
+        this.log.warn(`[${room.name}] Preset temperatures not applied: ${plan.problem}`);
+        continue;
+      }
+
+      for (const { field, label, from, to } of plan.writes) {
+        try {
+          if (!(await this.client.setRegister(room.deviceId, field, to.toFixed(1)))) {
+            throw new Error('the hub did not accept the value');
+          }
+          plan.applied[field] = to;
+          room.state[field] = to.toFixed(2);
+          this.log.info(`[${room.name}] ${label} preset changed from ${from ?? '?'}°C to ${to}°C`);
+        } catch (error) {
+          failed = true;
+          this.log.warn(`[${room.name}] Failed to change ${label} preset: ${(error as Error).message}`);
+        }
+      }
+      accessory.context.appliedPresets = plan.applied;
+      this.api.updatePlatformAccessories([accessory]);
+    }
+
+    if (failed) {
+      this.presetAttemptsLeft = attemptsLeft;
+    }
   }
 
   /**
