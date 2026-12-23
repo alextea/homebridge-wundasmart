@@ -10,7 +10,9 @@ import type {
 import { DEFAULTS, PLATFORM_NAME, PLUGIN_NAME, type WundaPlatformConfig } from './settings.js';
 import {
   configuredRooms,
+  isHolidayActive,
   roomStateFromSummary,
+  showHolidayRoomsAsOff,
   WundaApi,
   type CommandResponse,
   type WundaDevice,
@@ -89,6 +91,7 @@ export class WundaSmartPlatform implements DynamicPlatformPlugin {
   private api_: WundaApi | undefined;
   private pollTimer: NodeJS.Timeout | undefined;
   private snapshot: WundaSnapshot | undefined;
+  private holidayActive = false;
   private presetAttemptsLeft = PRESET_WRITE_ATTEMPTS;
   private readonly pendingRoomState = new Map<number, { fields: Record<string, string>; until: number }>();
 
@@ -165,9 +168,35 @@ export class WundaSmartPlatform implements DynamicPlatformPlugin {
     }
 
     this.overlayPendingRoomState(this.snapshot);
+    this.updateHoliday(this.snapshot);
     this.syncAccessories(this.snapshot);
     this.pushState(this.snapshot);
     await this.applyPresetTemperatures(this.snapshot);
+  }
+
+  /** Track the hub's own holiday mode, and show its rooms as off. */
+  private updateHoliday(snapshot: WundaSnapshot): void {
+    const active = isHolidayActive(snapshot);
+    if (active !== this.holidayActive) {
+      this.log.info(active ? 'Hub holiday mode is active: showing rooms as off' : 'Hub holiday mode has ended');
+      this.holidayActive = active;
+    }
+    showHolidayRoomsAsOff(snapshot);
+  }
+
+  /** End the hub's holiday if one is running. A holiday booked for later is left alone. */
+  public async endActiveHoliday(): Promise<void> {
+    if (this.holidayActive) {
+      this.log.info('Ending hub holiday mode');
+      await this.client.endHoliday();
+    }
+  }
+
+  /** Say why a room change may have no effect. */
+  public warnIfHoliday(label: string): void {
+    if (this.holidayActive) {
+      this.log.warn(`[${label}] The hub is in holiday mode, so this may not take effect. Turn Away off to end the holiday`);
+    }
   }
 
   /**

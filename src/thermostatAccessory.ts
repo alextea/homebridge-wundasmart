@@ -198,6 +198,7 @@ export class WundaThermostatAccessory {
     const temperature = Number(value);
     const name = this.accessory.displayName;
     this.lastTemperatureWriteAt = Date.now();
+    this.platform.warnIfHoliday(name);
     await runHubWrite(this.platform.api, this.platform.log, `[${name}] Set target temperature`, async () => {
       this.platform.log.info(`[${name}] Setting target temperature to ${temperature}C`);
       this.platform.applyCommandResponse(await this.platform.client.setRoomTemperature(this.deviceId, temperature));
@@ -208,6 +209,9 @@ export class WundaThermostatAccessory {
   private async setTargetHeatingCoolingState(value: CharacteristicValue): Promise<void> {
     const { Characteristic } = this.platform;
     const name = this.accessory.displayName;
+    if (value !== Characteristic.TargetHeatingCoolingState.OFF) {
+      this.platform.warnIfHoliday(name);
+    }
 
     switch (value) {
       case Characteristic.TargetHeatingCoolingState.OFF:

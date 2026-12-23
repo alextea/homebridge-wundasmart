@@ -28,7 +28,7 @@ network. No cloud account, no internet round-trip.
 
 ## Requirements
 
-- Node.js 20, 22, or 24
+- Node.js 20, 22, 24, or 26
 - Homebridge v1.8+ or v2
 - A WundaSmart Hub Switch reachable on your LAN
 
@@ -142,9 +142,14 @@ reads "on" only while every room actually matches, so it stays accurate if
 you change a room some other way, and turning on one preset switch correctly
 turns any other one off on the next poll.
 
-These are a plugin-level convenience built from already-verified per-room
-commands, not the hub's own native holiday mode (`holiday_en`) - the command
-for that hasn't been reverse-engineered yet (see Roadmap).
+### Holiday mode
+
+If you set a holiday in the WundaSmart app, HomeKit shows every room as Off and
+**Away** as on while it's running. Turning Away off ends the holiday early and
+returns the rooms to their schedule. A holiday booked for later isn't affected.
+
+Turning Away on doesn't use the hub's holiday mode: it turns each room off until
+you turn Away off again. To set an end date, use the WundaSmart app.
 
 ## Changing preset temperatures
 
@@ -212,7 +217,7 @@ and the conventions this codebase follows.
 - [ ] Decode the binary `getarch.cgi` history format
 - [ ] Per-TRV accessories for rooms with multiple valves
 - [x] Preset temperature editing via `setregister.cgi`
-- [ ] Native hub holiday mode (`holiday_en`/`holiday_start`/`holiday_stop`), if a command can be identified
+- [x] Show and end the hub's native holiday mode
 
 ## Credits
 

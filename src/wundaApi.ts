@@ -372,6 +372,21 @@ export class WundaApi {
     return this.setRoomTemperature(roomId, 0);
   }
 
+  // ---- Holiday mode ---------------------------------------------------------------
+
+  /**
+   * End the hub's holiday mode and clear its dates, the way the official app
+   * writes them. Rooms are released by the hub a few seconds later.
+   */
+  async endHoliday(): Promise<void> {
+    for (const register of ['holiday_en', 'holiday_start', 'holiday_stop']) {
+      const text = await this.request(`/setregister.cgi?device=0&${register}=0`);
+      if (!/<cmd\s+status\s*=\s*"ok"/i.test(text)) {
+        throw new Error(`Hub did not accept ${register}=0`);
+      }
+    }
+  }
+
   // ---- Hot water commands ---------------------------------------------------------
 
   /** Boost hot water for the given number of seconds. Zero cancels the boost. */
@@ -480,6 +495,38 @@ export function decodeTargetMode(tempPre: number): ThermostatMode {
     return 'AUTO';
   }
   return (tempPre & TEMP_PRE.SETPOINT_OFF) !== 0 ? 'OFF' : 'HEAT';
+}
+
+/**
+ * Hub `mode_state` while a holiday is running: 3 with hot water inactive
+ * (`holiday_en` 2), 4 with it active (`holiday_en` 1). Normal operation is 1.
+ */
+const HOLIDAY_MODE_STATES = [3, 4];
+
+/**
+ * Whether the hub's own holiday mode is running right now. `holiday_en` alone
+ * isn't enough: it is also set for a holiday that hasn't started or is over.
+ */
+export function isHolidayActive(snapshot: WundaSnapshot): boolean {
+  const hub = snapshot.devices.get(0)?.state;
+  return toInt(hub?.holiday_en) !== 0 && HOLIDAY_MODE_STATES.includes(toInt(hub?.mode_state));
+}
+
+/**
+ * During a holiday the hub turns heating off, but rooms still report their
+ * old set point with temp_pre 0x10, which would read as HEAT. Rewrite them to
+ * look like rooms that are held off.
+ */
+export function showHolidayRoomsAsOff(snapshot: WundaSnapshot): void {
+  if (!isHolidayActive(snapshot)) {
+    return;
+  }
+  for (const device of snapshot.devices.values()) {
+    if (device.deviceType === 'ROOM') {
+      device.state.temp = '0.00';
+      device.state.temp_pre = String(TEMP_PRE.OVERRIDE_UNTIL_NEXT | TEMP_PRE.SETPOINT_OFF);
+    }
+  }
 }
 
 export type RoomPreset = 't_hi' | 't_norm' | 't_lo' | 'off';
