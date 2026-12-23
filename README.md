@@ -28,7 +28,7 @@ network. No cloud account, no internet round-trip.
 
 ## Requirements
 
-- Node.js 20, 22, or 24
+- Node.js 20, 22, 24, or 26
 - Homebridge v1.8+ or v2
 - A WundaSmart Hub Switch reachable on your LAN
 
