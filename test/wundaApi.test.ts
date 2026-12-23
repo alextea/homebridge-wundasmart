@@ -99,6 +99,51 @@ describe('parseSyncValues', () => {
     });
   });
 
+  describe('HW v2 (real capture, see fixtures/README.md)', () => {
+    const body = fs.readFileSync(path.join(__dirname, 'fixtures/syncvalues-hw2.txt'), 'utf8');
+    const snapshot = parseSyncValues(body);
+    const ofType = (type: string) => [...snapshot.devices.values()].filter((d) => d.deviceType === type);
+
+    it('parses hub metadata, with records separated by CRLF', () => {
+      expect(body).toContain('\r\n');
+      expect(snapshot.hubSerial).toBe('TESTSERIAL0002');
+      expect(snapshot.hwVersion).toBe(2);
+    });
+
+    it('classifies every configured device by the v2 id ranges', () => {
+      expect(ofType('HUB').map((d) => d.deviceId)).toEqual([0]);
+      expect(ofType('SENSOR').map((d) => d.deviceId)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 10, 12]);
+      expect(ofType('UFH').map((d) => d.deviceId)).toEqual([80, 81, 82, 83]);
+      expect(ofType('ROOM').map((d) => d.deviceId)).toEqual([100, 101, 102, 103, 104, 105, 106, 107, 109, 110, 111]);
+      expect(ofType('TRV')).toEqual([]);
+      expect(ofType('UNKNOWN')).toEqual([]);
+    });
+
+    it('keeps the first room, whose enable is 0 (v2 numbers rooms from 0, not by device id)', () => {
+      expect(snapshot.devices.get(100)?.state.enable).toBe('0');
+      expect(snapshot.devices.get(100)?.name).toBe('Room A');
+    });
+
+    it('pairs rooms with their sensors, and copes with a room that has none', () => {
+      expect(snapshot.devices.get(100)?.sensorState).toMatchObject({ temp: '20.95', rh: '41.82' });
+      expect(snapshot.devices.get(111)?.sensorState?.temp).toBe('20.82');
+      expect(snapshot.devices.get(110)?.sensorState).toEqual({});
+    });
+
+    it('decodes names with accents and symbols', () => {
+      expect(snapshot.devices.get(111)?.name).toBe('Café + Bar');
+    });
+
+    it('reads mode, heating and presets from room state', () => {
+      const { state } = snapshot.devices.get(100)!;
+      expect(state).toMatchObject({ t_lo: '19.00', t_norm: '20.00', t_hi: '21.50' });
+      expect(decodeTargetMode(Number(state.temp_pre))).toBe('AUTO');
+      expect(decodeCurrentlyHeating(Number(state.heat))).toBe(true);
+      expect(roomIsAtPreset(state, 't_hi')).toBe(true);
+      expect(decodeCurrentlyHeating(Number(snapshot.devices.get(101)?.state.heat))).toBe(false);
+    });
+  });
+
   describe('HW v2 id ranges (synthetic)', () => {
     function buildV2Body(): string {
       return buildBody([
