@@ -29,7 +29,8 @@ export interface PresetSwitchDefinition {
  *
  *   ON  -> hold every configured room at `presetField`'s current value, or
  *          off (relying on hub antifreeze protection) if presetField is 'off'
- *   OFF -> return every configured room to its schedule
+ *   OFF -> return every configured room to its schedule. Away also ends the
+ *          hub's own holiday mode if it is running, as Away shows on then.
  *
  * Reported "on" state is derived, not stored: true only while every room's
  * set point is (approximately) this preset's value, or held off for the
@@ -101,6 +102,10 @@ export class WundaPresetSwitchAccessory {
     const rooms = this.rooms;
     const { name, presetField, hold, fallbackTemp } = this.definition;
 
+    if (value && presetField !== 'off') {
+      this.platform.warnIfHoliday(name);
+    }
+
     await runHubWrite(this.platform.api, this.platform.log, `Set ${name}`, async () => {
       if (value) {
         if (presetField === 'off') {
@@ -121,6 +126,9 @@ export class WundaPresetSwitchAccessory {
           }
         }
       } else {
+        if (presetField === 'off') {
+          await this.platform.endActiveHoliday();
+        }
         this.platform.log.info(`[${name}] Returning ${rooms.length} room(s) to their schedule`);
         for (const room of rooms) {
           this.platform.applyCommandResponse(await this.platform.client.setRoomToProgram(room.deviceId));

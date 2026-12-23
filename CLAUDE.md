@@ -128,6 +128,26 @@ The room's set point and `temp_pre` didn't change (it wasn't at that preset).
 the one last applied (kept in the room accessory's `context.appliedPresets`),
 so it never fights changes made in the WundaSmart app. Keep it that way.
 
+### Holiday mode
+
+```
+/setregister.cgi?device=0&holiday_en=<0|1|2>
+/setregister.cgi?device=0&holiday_start=<epoch>
+/setregister.cgi?device=0&holiday_stop=<epoch>
+```
+
+Captured from the official app, then confirmed live (2026-12-23). `holiday_en`:
+`0` off, `1` on with hot water active, `2` on with hot water inactive. It stays
+set before a holiday starts and after it ends, so it doesn't mean one is running.
+
+- About 14 s after the start time, hub `mode_state` goes `1` -> `3` and every
+  room's `temp_pre` goes to `16`. Both revert about 13 s after the stop time.
+- Rooms keep reporting their old set point (`temp`), but the app says heating is
+  off apart from antifreeze (`temp_no_frost`). The plugin therefore shows them
+  as held off: see `isHolidayActive` and `showHolidayRoomsAsOff`.
+- Turning Away off ends a *running* holiday only. It must not cancel one booked
+  for later, as arrival automations turn Away off routinely.
+
 ### Important state fields
 
 `temp_pre` (room) is a bitmask:
@@ -218,8 +238,8 @@ epoch. Purpose unconfirmed, most likely a cache-buster. We mirror it.
   configured room at one preset temperature (`t_hi`/`t_norm`/`t_lo`) when on,
   and return them all to schedule when off - a plugin-level convenience built
   from already-verified per-room commands (`setRoomTemperature`/
-  `setRoomToProgram`), not the hub's own native holiday mode (`holiday_en`),
-  which remains unidentified. Away turns every configured room off entirely
+  `setRoomToProgram`), not the hub's own native holiday mode (see "Holiday
+  mode" above). Away turns every configured room off entirely
   (`presetField: 'off'`) rather than holding a preset, relying on the hub's
   own antifreeze protection (`temp_no_frost`) instead - this reuses the exact
   same command and `temp_pre` bit pattern as manually turning a room OFF via
