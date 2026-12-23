@@ -21,6 +21,8 @@ network. No cloud account, no internet round-trip.
   leaves" / "first person arrives"
 - **Comfort**, **Eco**, and **Reduced** switches that hold every configured
   room at that WundaSmart preset until the next scheduled change
+- Comfort, Eco and Reduced temperatures can be changed per room from the plugin
+  settings
 - Battery level and low-battery warnings for battery-powered devices
 - Rooms can be excluded by name
 
@@ -105,6 +107,7 @@ Use the Homebridge UI, or add this to `config.json`:
 | `exposeAway` | `true` | Expose the Away switch |
 | `exposePresetSwitches` | `true` | Expose the Comfort/Eco/Reduced switches |
 | `excludeRooms` | `[]` | Room names to skip (also skipped by Away and the preset switches) |
+| `presetTemperatures` | `[]` | Preset temperatures to set per room, see [below](#changing-preset-temperatures) |
 
 ## How modes map
 
@@ -142,6 +145,26 @@ turns any other one off on the next poll.
 These are a plugin-level convenience built from already-verified per-room
 commands, not the hub's own native holiday mode (`holiday_en`) - the command
 for that hasn't been reverse-engineered yet (see Roadmap).
+
+## Changing preset temperatures
+
+The Home app has no control for a room's preset temperatures, so they're set in
+the plugin settings instead. Add an entry for each room you want to change:
+
+```json
+"presetTemperatures": [
+  { "room": "Kitchen", "comfort": 21, "eco": 19, "reduced": 17 },
+  { "room": "Upstairs", "comfort": 20.5 }
+]
+```
+
+Presets you leave out aren't touched. Changes take effect when Homebridge
+restarts. Each value is written to the hub once, when you change it here, so a
+preset you later change in the WundaSmart app stays changed. Values must run
+Reduced ≤ Eco ≤ Comfort.
+
+The hub's schedule uses these presets too, so changing one changes the
+temperature the schedule heats to.
 
 ## Development
 
@@ -184,7 +207,7 @@ and the conventions this codebase follows.
 - [ ] Verify against a HW v2 hub
 - [ ] Decode the binary `getarch.cgi` history format
 - [ ] Per-TRV accessories for rooms with multiple valves
-- [ ] Preset temperature editing via `setregister.cgi`
+- [x] Preset temperature editing via `setregister.cgi`
 - [ ] Native hub holiday mode (`holiday_en`/`holiday_start`/`holiday_stop`), if a command can be identified
 
 ## Credits
