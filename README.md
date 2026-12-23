@@ -207,7 +207,8 @@ and the conventions this codebase follows.
 - [x] Verify read/write commands end-to-end inside real Homebridge
 - [x] Away mode (plugin-level, via an indefinite off-hold + hub antifreeze protection)
 - [x] Comfort/Eco/Reduced preset switches (plugin-level, schedule-bounded holds)
-- [ ] Verify against a HW v2 hub
+- [x] Test the parser against a real HW v2 hub capture
+- [ ] Verify commands against a live HW v2 hub
 - [ ] Decode the binary `getarch.cgi` history format
 - [ ] Per-TRV accessories for rooms with multiple valves
 - [x] Preset temperature editing via `setregister.cgi`

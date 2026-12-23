@@ -57,6 +57,11 @@ Rooms that were never configured report `enable=255` and are skipped. Note
 that a configured room reports `enable` equal to its own device id, **not**
 `1`, so never test `enable === '1'`.
 
+**HW v2 differences**, seen in a real capture (`test/fixtures/syncvalues-hw2.txt`,
+fw 1.0.5.40): `enable` numbers rooms from `0` instead of matching the device id
+(so `0` means configured; only `255` means unused), and the capture's records
+end in CRLF. Commands haven't been tried on v2.
+
 ### Commands
 
 ```
