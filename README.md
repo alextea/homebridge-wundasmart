@@ -168,6 +168,9 @@ temperature the schedule heats to.
 
 ## Development
 
+Developing the plugin needs Node.js 22.20 or later, as Homebridge 2 does. Running
+it still works on the versions listed under [Requirements](#requirements).
+
 ```bash
 npm run build     # compile TypeScript to dist/
 npm run watch     # rebuild and run Homebridge in debug mode
